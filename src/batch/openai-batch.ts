@@ -83,11 +83,11 @@ export class OpenAIBatchAdapter extends BaseBatchAdapter
         const uploadResponse = await this.request( {
             url : `${this.#baseUrl}/files`,
             init :
-            {
-                method  : 'POST',
-                headers : { 'Authorization' : `Bearer ${apiKey}` },
-                body    : form
-            },
+                {
+                    method  : 'POST',
+                    headers : { 'Authorization' : `Bearer ${apiKey}` },
+                    body    : form
+                },
             signal    : options.signal,
             timeoutMs : options.timeoutMs
         } );
@@ -114,15 +114,15 @@ export class OpenAIBatchAdapter extends BaseBatchAdapter
         const batchResponse = await this.request( {
             url : `${this.#baseUrl}/batches`,
             init :
-            {
-                method : 'POST',
-                headers :
                 {
-                    'Content-Type'  : 'application/json',
-                    'Authorization' : `Bearer ${apiKey}`
+                    method : 'POST',
+                    headers :
+                        {
+                            'Content-Type'  : 'application/json',
+                            'Authorization' : `Bearer ${apiKey}`
+                        },
+                    body : JSON.stringify( batchPayload )
                 },
-                body : JSON.stringify( batchPayload )
-            },
             signal    : options.signal,
             timeoutMs : options.timeoutMs
         } );
@@ -136,10 +136,10 @@ export class OpenAIBatchAdapter extends BaseBatchAdapter
         const response = await this.request( {
             url : `${this.#baseUrl}/batches/${encodeURIComponent( jobId )}`,
             init :
-            {
-                method  : 'GET',
-                headers : { 'Authorization' : `Bearer ${apiKey}` }
-            },
+                {
+                    method  : 'GET',
+                    headers : { 'Authorization' : `Bearer ${apiKey}` }
+                },
             signal    : options.signal,
             timeoutMs : options.timeoutMs
         } );
@@ -162,10 +162,10 @@ export class OpenAIBatchAdapter extends BaseBatchAdapter
         const response = await this.request( {
             url : `${this.#baseUrl}/files/${encodeURIComponent( job.outputFileId )}/content`,
             init :
-            {
-                method  : 'GET',
-                headers : { 'Authorization' : `Bearer ${apiKey}` }
-            },
+                {
+                    method  : 'GET',
+                    headers : { 'Authorization' : `Bearer ${apiKey}` }
+                },
             signal    : options.signal,
             timeoutMs : options.timeoutMs
         } );
@@ -181,11 +181,11 @@ export class OpenAIBatchAdapter extends BaseBatchAdapter
                 yield {
                     customId,
                     error :
-                    {
-                        message : typeof rawError.message === 'string' ? rawError.message : 'Batch request failed',
-                        code    : typeof rawError.code === 'string' || typeof rawError.code === 'number' ? rawError.code : undefined,
-                        raw     : entry
-                    }
+                        {
+                            message : typeof rawError.message === 'string' ? rawError.message : 'Batch request failed',
+                            code    : typeof rawError.code === 'string' || typeof rawError.code === 'number' ? rawError.code : undefined,
+                            raw     : entry
+                        }
                 };
                 continue;
             }
@@ -197,11 +197,11 @@ export class OpenAIBatchAdapter extends BaseBatchAdapter
                 yield {
                     customId,
                     error :
-                    {
-                        message : typeof errBody?.message === 'string' ? errBody.message : `HTTP ${rawResp?.status_code ?? 500}`,
-                        code    : typeof errBody?.code === 'string' || typeof errBody?.code === 'number' ? errBody.code : rawResp?.status_code,
-                        raw     : entry
-                    }
+                        {
+                            message : typeof errBody?.message === 'string' ? errBody.message : `HTTP ${rawResp?.status_code ?? 500}`,
+                            code    : typeof errBody?.code === 'string' || typeof errBody?.code === 'number' ? errBody.code : rawResp?.status_code,
+                            raw     : entry
+                        }
                 };
                 continue;
             }
@@ -219,10 +219,10 @@ export class OpenAIBatchAdapter extends BaseBatchAdapter
         const response = await this.request( {
             url : `${this.#baseUrl}/batches/${encodeURIComponent( jobId )}/cancel`,
             init :
-            {
-                method  : 'POST',
-                headers : { 'Authorization' : `Bearer ${apiKey}` }
-            },
+                {
+                    method  : 'POST',
+                    headers : { 'Authorization' : `Bearer ${apiKey}` }
+                },
             signal    : options.signal,
             timeoutMs : options.timeoutMs
         } );

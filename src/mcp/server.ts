@@ -309,11 +309,11 @@ export class MCPServer
                 jsonrpc : '2.0',
                 id      : req.id,
                 result :
-                {
-                    protocolVersions : [ ...SUPPORTED_PROTOCOL_VERSIONS ],
-                    capabilities     : this.#capabilities(),
-                    serverInfo       : { name : this.#name, version : this.#version }
-                }
+                    {
+                        protocolVersions : [ ...SUPPORTED_PROTOCOL_VERSIONS ],
+                        capabilities     : this.#capabilities(),
+                        serverInfo       : { name : this.#name, version : this.#version }
+                    }
             };
         }
 
@@ -350,11 +350,11 @@ export class MCPServer
                 jsonrpc : '2.0',
                 id      : req.id,
                 result : 
-                {
-                    protocolVersion,
-                    capabilities : this.#capabilities(),
-                    serverInfo   : { name : this.#name, version : this.#version }
-                }
+                    {
+                        protocolVersion,
+                        capabilities : this.#capabilities(),
+                        serverInfo   : { name : this.#name, version : this.#version }
+                    }
             };
         }
 
@@ -591,10 +591,10 @@ export class MCPServer
                         jsonrpc : '2.0',
                         id      : req.id,
                         error : 
-                        {
-                            code    : JSONRPC_METHOD_NOT_FOUND,
-                            message : `Tool '${toolName}' not found`
-                        }
+                            {
+                                code    : JSONRPC_METHOD_NOT_FOUND,
+                                message : `Tool '${toolName}' not found`
+                            }
                     };
                 }
 
@@ -782,10 +782,10 @@ export class MCPServer
             jsonrpc : '2.0',
             id      : req.id,
             error : 
-            {
-                code    : JSONRPC_METHOD_NOT_FOUND,
-                message : `Method '${req.method}' not implemented`
-            }
+                {
+                    code    : JSONRPC_METHOD_NOT_FOUND,
+                    message : `Method '${req.method}' not implemented`
+                }
         };
     }
 

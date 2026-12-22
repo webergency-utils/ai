@@ -29,24 +29,24 @@ describe( 'OpenAIProviderAdapter', () =>
                 id    : 'chatcmpl-test-123',
                 model : 'gpt-4o-2024-08-06',
                 choices : 
-            [
-                {
-                    message : 
-                    {
-                        role    : 'assistant',
-                        content : 'Hello there!'
-                    },
-                    finish_reason : 'stop'
-                }
-            ],
+                    [
+                        {
+                            message : 
+                                {
+                                    role    : 'assistant',
+                                    content : 'Hello there!'
+                                },
+                            finish_reason : 'stop'
+                        }
+                    ],
                 usage : 
-            {
-                prompt_tokens             : 15,
-                completion_tokens         : 8,
-                total_tokens              : 23,
-                completion_tokens_details : { reasoning_tokens : 4 },
-                prompt_tokens_details     : { cached_tokens : 5 }
-            }
+                    {
+                        prompt_tokens             : 15,
+                        completion_tokens         : 8,
+                        total_tokens              : 23,
+                        completion_tokens_details : { reasoning_tokens : 4 },
+                        prompt_tokens_details     : { cached_tokens : 5 }
+                    }
             };
 
         vi.mocked( fetch ).mockResolvedValue( partialResponse( {
@@ -64,9 +64,9 @@ describe( 'OpenAIProviderAdapter', () =>
         const req: ModelRequest = 
             {
                 messages : 
-            [
-                { role : 'user', content : 'Hi!' }
-            ]
+                    [
+                        { role : 'user', content : 'Hi!' }
+                    ]
             };
 
         const res = await adapter.generate( req );
@@ -103,28 +103,28 @@ describe( 'OpenAIProviderAdapter', () =>
         const mockResponseData = 
             {
                 choices : 
-            [
-                {
-                    message : 
-                    {
-                        role    : 'assistant',
-                        content : null,
-                        tool_calls : 
-                        [
-                            {
-                                id   : 'call_abc123',
-                                type : 'function',
-                                function : 
+                    [
+                        {
+                            message : 
                                 {
-                                    name      : 'get_weather',
-                                    arguments : '{"city":"Prague"}'
-                                }
-                            }
-                        ]
-                    },
-                    finish_reason : 'tool_calls'
-                }
-            ]
+                                    role    : 'assistant',
+                                    content : null,
+                                    tool_calls : 
+                                        [
+                                            {
+                                                id   : 'call_abc123',
+                                                type : 'function',
+                                                function : 
+                                                    {
+                                                        name      : 'get_weather',
+                                                        arguments : '{"city":"Prague"}'
+                                                    }
+                                            }
+                                        ]
+                                },
+                            finish_reason : 'tool_calls'
+                        }
+                    ]
             };
 
         vi.mocked( fetch ).mockResolvedValue( partialResponse( {

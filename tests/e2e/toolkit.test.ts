@@ -58,19 +58,19 @@ describe( 'E2E AI Toolkit Integration Pipeline', () =>
                             content      : 'Converting currency...',
                             finishReason : 'tool_calls',
                             toolCalls : 
-                        [
-                            {
-                                id        : 'call_conv_1',
-                                name      : 'convert_currency',
-                                arguments : { amountUSD : 100 }
-                            }
-                        ],
+                                [
+                                    {
+                                        id        : 'call_conv_1',
+                                        name      : 'convert_currency',
+                                        arguments : { amountUSD : 100 }
+                                    }
+                                ],
                             usage : 
-                        {
-                            promptTokens     : 80,
-                            completionTokens : 25,
-                            totalTokens      : 105
-                        },
+                                {
+                                    promptTokens     : 80,
+                                    completionTokens : 25,
+                                    totalTokens      : 105
+                                },
                             raw : {}
                         };
                     }
@@ -80,11 +80,11 @@ describe( 'E2E AI Toolkit Integration Pipeline', () =>
                         content      : '100 USD is equivalent to 92 EUR.',
                         finishReason : 'stop',
                         usage : 
-                    {
-                        promptTokens     : 120,
-                        completionTokens : 15,
-                        totalTokens      : 135
-                    },
+                            {
+                                promptTokens     : 120,
+                                completionTokens : 15,
+                                totalTokens      : 135
+                            },
                         raw : {}
                     };
                 } ),

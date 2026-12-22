@@ -80,15 +80,15 @@ export interface GenAIModelResponseInfo
     model?        : string
     serviceTier?  : string
     usage?        : 
-    {
-        promptTokens?            : number
-        completionTokens?        : number
-        reasoningTokens?         : number
-        cachedPromptReadTokens?  : number
-        cachedPromptWriteTokens? : number
-        reportedCostUSD?         : number
-        serviceTier?             : string
-    }
+        {
+            promptTokens?            : number
+            completionTokens?        : number
+            reasoningTokens?         : number
+            cachedPromptReadTokens?  : number
+            cachedPromptWriteTokens? : number
+            reportedCostUSD?         : number
+            serviceTier?             : string
+        }
     /** Number of vectors / dimension of the first vector, for embeddings. */
     dimensions?   : number
 }

@@ -102,18 +102,18 @@ describe( 'Core Protocol & Streaming', () =>
                 role    : 'user',
                 content : 'Describe this image and audio',
                 attachments : 
-            [
-                {
-                    type     : 'image',
-                    mimeType : 'image/png',
-                    url      : 'https://example.com/image.png'
-                },
-                {
-                    type     : 'audio',
-                    mimeType : 'audio/mp3',
-                    data     : 'base64EncodedAudioData'
-                }
-            ]
+                    [
+                        {
+                            type     : 'image',
+                            mimeType : 'image/png',
+                            url      : 'https://example.com/image.png'
+                        },
+                        {
+                            type     : 'audio',
+                            mimeType : 'audio/mp3',
+                            data     : 'base64EncodedAudioData'
+                        }
+                    ]
             };
 
         expect( msg.attachments ).toHaveLength( 2 );

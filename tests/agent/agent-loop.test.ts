@@ -42,13 +42,13 @@ describe( 'Autonomous Agent Tool Execution Loop', () =>
                             content      : 'Checking weather for Prague...',
                             finishReason : 'tool_calls',
                             toolCalls : 
-                        [
-                            {
-                                id        : 'call_weather_1',
-                                name      : 'get_weather',
-                                arguments : { city : 'Prague' }
-                            }
-                        ],
+                                [
+                                    {
+                                        id        : 'call_weather_1',
+                                        name      : 'get_weather',
+                                        arguments : { city : 'Prague' }
+                                    }
+                                ],
                             usage : { promptTokens : 50, completionTokens : 20, totalTokens : 70 },
                             raw   : {}
                         };

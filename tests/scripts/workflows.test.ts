@@ -45,7 +45,7 @@ describe( 'workflow hardening (R8, R10, R20-R22)', () =>
         const matrix = /node-version:\s*\[\s*([\d,\s]+)\]/.exec( ci )![1]!.split( ',' ).map( ( n ) => Number( n.trim() ) );
 
         expect( Math.min( ...matrix ) ).toBe( minimum );
-        expect( matrix ).toEqual( expect.arrayContaining( [ 20, 22, 24 ] ) );
+        expect( matrix ).toEqual( expect.arrayContaining( [ 22, 24 ] ) );
         expect( ci ).toMatch( /windows-latest/ );
         expect( ci ).not.toMatch( /macos-latest/ );
         expect( ci ).toMatch( /oven-sh\/setup-bun/ );

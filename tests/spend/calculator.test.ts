@@ -40,11 +40,11 @@ describe( 'Spend Calculator & Pricing Engine', () =>
                 cachedPromptReadTokens  : 1_600,
                 cachedPromptWriteTokens : 200,
                 raw : 
-            {
-                input_tokens                : 400,
-                cache_read_input_tokens     : 1_600,
-                cache_creation_input_tokens : 200
-            }
+                    {
+                        input_tokens                : 400,
+                        cache_read_input_tokens     : 1_600,
+                        cache_creation_input_tokens : 200
+                    }
             };
 
         const result = calculateSpend( 'claude-3-7-sonnet-20250219', usage );
@@ -71,10 +71,10 @@ describe( 'Spend Calculator & Pricing Engine', () =>
                 totalTokens            : 2_500,
                 cachedPromptReadTokens : 1_500,
                 raw : 
-            {
-                prompt_tokens         : 2000,
-                prompt_tokens_details : { cached_tokens : 1500 }
-            }
+                    {
+                        prompt_tokens         : 2000,
+                        prompt_tokens_details : { cached_tokens : 1500 }
+                    }
             };
 
         const result = calculateSpend( 'gpt-4o', usage );

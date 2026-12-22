@@ -37,7 +37,8 @@ Versions before 1.0.0 may include breaking changes in minor releases.
 - Metering bills the provider-served model id when present (`ModelResponse.model` / stream chunks), forwards `promptCacheMode`, and learns request→served redirects into `PricingRegistry`.
 - Bumped `@webergency-utils/typechecker` dependency to `^0.12.2`.
 - CI: dropped `macos-latest` from the test matrix and synced `github/codeql-action` to `v4`.
-- Triage & upgrade of Dependabot GitHub Actions (`actions/checkout` `v7.0.1`, `actions/setup-node` `v7.1.0`, `actions/upload-artifact` `v7.0.2`, `github/codeql-action/*` `v4.38.3`, `ossf/scorecard-action` `v2.4.4`) and devDependencies (`eslint` `^10.17.0`, `typescript-eslint` `^8.76.0`, `@arethetypeswrong/cli` `^0.18.6`, `@types/node` `^26.6.12`, `@jazzer.js/core` `^4.0.0`, aligned `vitest` `^3.2.7`).
+- Triage & upgrade of Dependabot GitHub Actions (`actions/checkout` `v7.0.1`, `actions/setup-node` `v7.1.0`, `actions/upload-artifact` `v7.0.2`, `github/codeql-action/*` `v4.38.3`, `ossf/scorecard-action` `v2.4.4`) and devDependencies (`eslint` `^10.17.0`, `typescript-eslint` `^8.76.0`, `@stylistic/eslint-plugin` `^6.1.0`, `@arethetypeswrong/cli` `^0.18.6`, `@types/node` `^26.6.12`, `@jazzer.js/core` `^4.0.0`, `vitest` `^5.1.2`, `@vitest/coverage-v8` `^5.1.2`).
+- Raised minimum Node engine from `>=20.3.0` to `>=22.12.0` (and dropped EOL Node 20 from CI matrix) to match `vitest@5`.
 
 ### Fixed
 

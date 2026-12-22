@@ -464,11 +464,11 @@ describe( 'subagent and handoff tools', () =>
                 {
                     task : 'continue',
                     history :
-                    [
-                        { role : 'system', content : 'policy' },
-                        { role : 'user', content : 'question' },
-                        { role : 'tool', content : 'ignored' }
-                    ]
+                        [
+                            { role : 'system', content : 'policy' },
+                            { role : 'user', content : 'question' },
+                            { role : 'tool', content : 'ignored' }
+                        ]
                 } );
 
             // Assert

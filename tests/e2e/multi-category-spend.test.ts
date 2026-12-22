@@ -86,19 +86,19 @@ describe( 'E2E Multi-Category Spend & Telemetry Pipeline', () =>
                             finishReason : 'tool_calls',
                             raw          : null,
                             toolCalls : 
-                            [
-                                {
-                                    id        : 'call_search_1',
-                                    name      : 'search_knowledge',
-                                    arguments : { query : 'Antigravity' }
-                                }
-                            ],
+                                [
+                                    {
+                                        id        : 'call_search_1',
+                                        name      : 'search_knowledge',
+                                        arguments : { query : 'Antigravity' }
+                                    }
+                                ],
                             usage : 
-                            {
-                                promptTokens     : 800,
-                                completionTokens : 200,
-                                totalTokens      : 1_000
-                            }
+                                {
+                                    promptTokens     : 800,
+                                    completionTokens : 200,
+                                    totalTokens      : 1_000
+                                }
                         };
                     }
 
@@ -108,11 +108,11 @@ describe( 'E2E Multi-Category Spend & Telemetry Pipeline', () =>
                         finishReason : 'stop',
                         raw          : null,
                         usage : 
-                        {
-                            promptTokens     : 1_200,
-                            completionTokens : 100,
-                            totalTokens      : 1_300
-                        }
+                            {
+                                promptTokens     : 1_200,
+                                completionTokens : 100,
+                                totalTokens      : 1_300
+                            }
                     };
                 } )
             };
@@ -204,13 +204,13 @@ describe( 'E2E Multi-Category Spend & Telemetry Pipeline', () =>
                             totalTokens      : 15
                         },
                         toolCalls : 
-                        [
-                            {
-                                id        : 'call_paid_1',
-                                name      : 'paid_api',
-                                arguments : {}
-                            }
-                        ]
+                            [
+                                {
+                                    id        : 'call_paid_1',
+                                    name      : 'paid_api',
+                                    arguments : {}
+                                }
+                            ]
                     };
                 } )
             };

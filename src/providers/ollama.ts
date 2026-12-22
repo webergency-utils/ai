@@ -293,11 +293,11 @@ export class OllamaProviderAdapter extends BaseProviderAdapter
                 return {
                     type : 'function',
                     function : 
-                    {
-                        name        : tool.name,
-                        description : tool.description,
-                        parameters  : toJsonSchema( tool.parameters )
-                    }
+                        {
+                            name        : tool.name,
+                            description : tool.description,
+                            parameters  : toJsonSchema( tool.parameters )
+                        }
                 };
             } );
         }

@@ -23,10 +23,10 @@ describe( 'OllamaProviderAdapter', () =>
             {
                 model : 'llama3',
                 message : 
-            {
-                role    : 'assistant',
-                content : 'Hello from local Ollama!'
-            },
+                    {
+                        role    : 'assistant',
+                        content : 'Hello from local Ollama!'
+                    },
                 done              : true,
                 done_reason       : 'stop',
                 prompt_eval_count : 18,
@@ -75,20 +75,20 @@ describe( 'OllamaProviderAdapter', () =>
             {
                 model : 'llama3',
                 message : 
-            {
-                role    : 'assistant',
-                content : '',
-                tool_calls : 
-                [
                     {
-                        function : 
-                        {
-                            name      : 'get_stock_price',
-                            arguments : { symbol : 'AAPL' }
-                        }
-                    }
-                ]
-            },
+                        role    : 'assistant',
+                        content : '',
+                        tool_calls : 
+                            [
+                                {
+                                    function : 
+                                        {
+                                            name      : 'get_stock_price',
+                                            arguments : { symbol : 'AAPL' }
+                                        }
+                                }
+                            ]
+                    },
                 done        : true,
                 done_reason : 'stop'
             };

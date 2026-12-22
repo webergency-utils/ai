@@ -76,10 +76,10 @@ describe( 'MockLanguageModel', () =>
             provider : 'test-provider',
             model    : 'test-model',
             capabilities :
-            {
-                structuredOutput : true,
-                multimodal       : { image : true }
-            }
+                {
+                    structuredOutput : true,
+                    multimodal       : { image : true }
+                }
         } );
 
         // Assert
@@ -148,23 +148,23 @@ describe( 'MockLanguageModel', () =>
         const model = createMockModel( {
             chunkSize : 3,
             responses :
-            [
-                makeResponse( {
-                    content          : 'abcdef',
-                    reasoningContent : 'think!',
-                    finishReason     : 'tool_calls',
-                    responseId       : 'resp_123',
-                    model            : 'mock-v2',
-                    providerMetadata : { trace : 'abc' },
-                    structured       : { ok : true },
-                    usage            : { promptTokens : 10, completionTokens : 5, totalTokens : 15 },
-                    toolCalls :
-                    [
-                        { id : 'tc_1', name : 'lookup', arguments : { q : 'ai' }, providerMetadata : { sig : 's1' } },
-                        { id : 'tc_2', name : 'ping', arguments : {} }
-                    ]
-                } )
-            ]
+                [
+                    makeResponse( {
+                        content          : 'abcdef',
+                        reasoningContent : 'think!',
+                        finishReason     : 'tool_calls',
+                        responseId       : 'resp_123',
+                        model            : 'mock-v2',
+                        providerMetadata : { trace : 'abc' },
+                        structured       : { ok : true },
+                        usage            : { promptTokens : 10, completionTokens : 5, totalTokens : 15 },
+                        toolCalls :
+                            [
+                                { id : 'tc_1', name : 'lookup', arguments : { q : 'ai' }, providerMetadata : { sig : 's1' } },
+                                { id : 'tc_2', name : 'ping', arguments : {} }
+                            ]
+                    } )
+                ]
         } );
 
         // Act
@@ -195,10 +195,10 @@ describe( 'MockLanguageModel', () =>
             structured       : { ok : true },
             usage            : { promptTokens : 10, completionTokens : 5, totalTokens : 15 },
             toolCalls :
-            [
-                { id : 'tc_1', name : 'lookup', arguments : { q : 'ai' }, providerMetadata : { sig : 's1' } },
-                { id : 'tc_2', name : 'ping', arguments : {} }
-            ]
+                [
+                    { id : 'tc_1', name : 'lookup', arguments : { q : 'ai' }, providerMetadata : { sig : 's1' } },
+                    { id : 'tc_2', name : 'ping', arguments : {} }
+                ]
         } );
     } );
 
@@ -254,10 +254,10 @@ describe( 'RecordedLanguageModel', () =>
         // Arrange
         const inner = createMockModel( {
             responses :
-            [
-                makeResponse( { content : 'gen-ok' } ),
-                makeResponse( { content : 'stream-ok' } )
-            ]
+                [
+                    makeResponse( { content : 'gen-ok' } ),
+                    makeResponse( { content : 'stream-ok' } )
+                ]
         } );
         const recorded = new RecordedLanguageModel( { inner, mode : 'passthrough' } );
 
@@ -284,10 +284,10 @@ describe( 'RecordedLanguageModel', () =>
             model     : 'gpt-4o',
             chunkSize : 5,
             responses :
-            [
-                makeResponse( { content : `token ${secretKey}` } ),
-                makeResponse( { content : 'streamed!' } )
-            ]
+                [
+                    makeResponse( { content : `token ${secretKey}` } ),
+                    makeResponse( { content : 'streamed!' } )
+                ]
         } );
         const recorder = createRecordedModel( {
             inner,
@@ -298,28 +298,28 @@ describe( 'RecordedLanguageModel', () =>
         const requestWithSecrets: ModelRequest =
             {
                 messages :
-            [
-                {
-                    role        : 'user',
-                    content     : `Use ${bearerToken} and ${secretKey}`,
-                    attachments : [ { type : 'image', mimeType : 'image/png', data : bytes } ]
-                }
-            ],
+                    [
+                        {
+                            role        : 'user',
+                            content     : `Use ${bearerToken} and ${secretKey}`,
+                            attachments : [ { type : 'image', mimeType : 'image/png', data : bytes } ]
+                        }
+                    ],
                 maxTokens : 128,
                 signal    : controller.signal,
                 onAttempt : () => {},
                 rawOptions :
-            {
-                headers  : { authorization : bearerToken, 'x-api-key' : 'abc', 'x-custom' : 'keep' },
-                apiKey   : 'inline-secret',
-                token    : 'raw-token',
-                createdAt,
-                nullable : null,
-                flag     : true,
-                undef    : undefined,
-                fn       : () => {},
-                otherObj : new Map()
-            }
+                    {
+                        headers  : { authorization : bearerToken, 'x-api-key' : 'abc', 'x-custom' : 'keep' },
+                        apiKey   : 'inline-secret',
+                        token    : 'raw-token',
+                        createdAt,
+                        nullable : null,
+                        flag     : true,
+                        undef    : undefined,
+                        fn       : () => {},
+                        otherObj : new Map()
+                    }
             };
 
         // Act
@@ -362,10 +362,10 @@ describe( 'RecordedLanguageModel', () =>
         // Arrange
         const inner = createMockModel( {
             responses :
-            [
-                makeResponse( { content : 'secret-word' } ),
-                makeResponse( { content : 'stream-secret' } )
-            ]
+                [
+                    makeResponse( { content : 'secret-word' } ),
+                    makeResponse( { content : 'stream-secret' } )
+                ]
         } );
         const recorder = createRecordedModel( {
             inner,
@@ -568,12 +568,12 @@ describe( 'Eval scorers and runEval', () =>
         const report = await runEval( {
             concurrency : 3,
             cases :
-            [
-                { id : 'a', input : 'a', expected : 'A', metadata : { tag : 'slow' } },
-                { id : 'b', input : 'b', expected : 'B' },
-                { id : 'c', input : 'c', expected : 'C' },
-                { id : 'd', input : 'd', expected : 'D' }
-            ],
+                [
+                    { id : 'a', input : 'a', expected : 'A', metadata : { tag : 'slow' } },
+                    { id : 'b', input : 'b', expected : 'B' },
+                    { id : 'c', input : 'c', expected : 'C' },
+                    { id : 'd', input : 'd', expected : 'D' }
+                ],
             target : async ( input, ctx ) =>
             {
                 if( ctx.caseId === 'c' ){throw new Error( 'case exploded' );}
@@ -604,11 +604,11 @@ describe( 'Eval scorers and runEval', () =>
         const model: LanguageModel = createMockModel( {
             capabilities : { structuredOutput : true },
             responses :
-            [
-                makeResponse( { content : 'Paris' } ),
-                makeResponse( { content : '{"ok":true}', structured : { ok : true } } ),
-                makeResponse( { content : 'agent answer' } )
-            ]
+                [
+                    makeResponse( { content : 'Paris' } ),
+                    makeResponse( { content : '{"ok":true}', structured : { ok : true } } ),
+                    makeResponse( { content : 'agent answer' } )
+                ]
         } );
         const agent = new Agent( { model } );
 
@@ -689,10 +689,10 @@ describe( 'Eval scorers and runEval', () =>
         const tracker = new SpendTracker();
         const report = await runEval( {
             cases :
-            [
-                { id : '1', input : 'ok', expected : 'ok' },
-                { id : '2', input : 'nope', expected : 'ok' }
-            ],
+                [
+                    { id : '1', input : 'ok', expected : 'ok' },
+                    { id : '2', input : 'nope', expected : 'ok' }
+                ],
             target : async ( input ) =>
             {
                 tracker.record(
@@ -707,11 +707,11 @@ describe( 'Eval scorers and runEval', () =>
             scorers : [ exactMatchScorer() ],
             tracker,
             assertions :
-            {
-                minPassRate      : 0.9,
-                maxTotalSpendUSD : 0.0001,
-                maxP95LatencyMs  : 1
-            }
+                {
+                    minPassRate      : 0.9,
+                    maxTotalSpendUSD : 0.0001,
+                    maxP95LatencyMs  : 1
+                }
         } );
 
         // Assert

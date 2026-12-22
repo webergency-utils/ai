@@ -170,13 +170,13 @@ export class MockLanguageModel implements LanguageModel
                 yield {
                     deltaContent : '',
                     deltaToolCall :
-                    {
-                        index     : i,
-                        id        : toolCall.id,
-                        name      : toolCall.name,
-                        arguments : JSON.stringify( toolCall.arguments ),
-                        ...( toolCall.providerMetadata !== undefined ? { providerMetadata : toolCall.providerMetadata } : {} )
-                    }
+                        {
+                            index     : i,
+                            id        : toolCall.id,
+                            name      : toolCall.name,
+                            arguments : JSON.stringify( toolCall.arguments ),
+                            ...( toolCall.providerMetadata !== undefined ? { providerMetadata : toolCall.providerMetadata } : {} )
+                        }
                 };
             }
         }

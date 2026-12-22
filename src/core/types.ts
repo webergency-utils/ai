@@ -200,13 +200,13 @@ export type ModelStreamChunk =
         deltaContent  : string
         deltaReasoningContent? : string
         deltaToolCall?: 
-        {
-            index             : number
-            id?               : string
-            name?             : string
-            arguments?        : string
-            providerMetadata? : Record<string, unknown>
-        }
+            {
+                index             : number
+                id?               : string
+                name?             : string
+                arguments?        : string
+                providerMetadata? : Record<string, unknown>
+            }
         toolCalls?        : ToolCall[]
         /** Terminal chunk only: parsed and schema-validated output when `outputSchema` was requested. */
         structured?       : unknown

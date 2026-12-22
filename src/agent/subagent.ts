@@ -11,10 +11,10 @@ const DEFAULT_SUBAGENT_PARAMETERS: JsonSchema | Record<string, unknown> =
     {
         type : 'object',
         properties :
-    {
-        task    : { type : 'string', description : 'Task for the subagent to complete' },
-        context : { type : 'string', description : 'Optional additional context for the task' }
-    },
+            {
+                task    : { type : 'string', description : 'Task for the subagent to complete' },
+                context : { type : 'string', description : 'Optional additional context for the task' }
+            },
         required : [ 'task' ]
     };
 
@@ -22,25 +22,25 @@ const DEFAULT_HANDOFF_PARAMETERS: JsonSchema | Record<string, unknown> =
     {
         type : 'object',
         properties :
-    {
-        task    : { type : 'string', description : 'Task to hand off to the target agent' },
-        context : { type : 'string', description : 'Optional additional context for the handoff' },
-        history :
-        {
-            type        : 'array',
-            description : 'Optional prior conversation messages to pass to the target agent',
-            items :
             {
-                type : 'object',
-                properties :
-                {
-                    role    : { type : 'string' },
-                    content : { type : 'string' }
-                },
-                required : [ 'role', 'content' ]
-            }
-        }
-    },
+                task    : { type : 'string', description : 'Task to hand off to the target agent' },
+                context : { type : 'string', description : 'Optional additional context for the handoff' },
+                history :
+                    {
+                        type        : 'array',
+                        description : 'Optional prior conversation messages to pass to the target agent',
+                        items :
+                            {
+                                type : 'object',
+                                properties :
+                                    {
+                                        role    : { type : 'string' },
+                                        content : { type : 'string' }
+                                    },
+                                required : [ 'role', 'content' ]
+                            }
+                    }
+            },
         required : [ 'task' ]
     };
 
@@ -201,10 +201,10 @@ export function createSubagentTool( agent: Agent, options: SubagentToolOptions )
                         {
                             kind : 'agent',
                             attributes :
-                            {
-                                'subagent.name'     : options.name,
-                                'subagent.threadId' : subThreadId
-                            }
+                                {
+                                    'subagent.name'     : options.name,
+                                    'subagent.threadId' : subThreadId
+                                }
                         }
                     )
                     : await executeChild(

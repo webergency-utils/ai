@@ -82,11 +82,11 @@ export class AnthropicBatchAdapter extends BaseBatchAdapter
         const response = await this.request( {
             url : `${this.#baseUrl}/messages/batches`,
             init :
-            {
-                method  : 'POST',
-                headers : this.#buildHeaders( apiKey, true ),
-                body    : JSON.stringify( payload )
-            },
+                {
+                    method  : 'POST',
+                    headers : this.#buildHeaders( apiKey, true ),
+                    body    : JSON.stringify( payload )
+                },
             signal    : options.signal,
             timeoutMs : options.timeoutMs
         } );
@@ -100,10 +100,10 @@ export class AnthropicBatchAdapter extends BaseBatchAdapter
         const response = await this.request( {
             url : `${this.#baseUrl}/messages/batches/${encodeURIComponent( jobId )}`,
             init :
-            {
-                method  : 'GET',
-                headers : this.#buildHeaders( apiKey, false )
-            },
+                {
+                    method  : 'GET',
+                    headers : this.#buildHeaders( apiKey, false )
+                },
             signal    : options.signal,
             timeoutMs : options.timeoutMs
         } );
@@ -126,10 +126,10 @@ export class AnthropicBatchAdapter extends BaseBatchAdapter
         const response = await this.request( {
             url : job.resultsUrl,
             init :
-            {
-                method  : 'GET',
-                headers : this.#buildHeaders( apiKey, false )
-            },
+                {
+                    method  : 'GET',
+                    headers : this.#buildHeaders( apiKey, false )
+                },
             signal    : options.signal,
             timeoutMs : options.timeoutMs
         } );
@@ -157,11 +157,11 @@ export class AnthropicBatchAdapter extends BaseBatchAdapter
             yield {
                 customId,
                 error :
-                {
-                    message,
-                    code : typeof errObj?.type === 'string' ? errObj.type : resultType,
-                    raw  : entry
-                }
+                    {
+                        message,
+                        code : typeof errObj?.type === 'string' ? errObj.type : resultType,
+                        raw  : entry
+                    }
             };
         }
     }
@@ -172,10 +172,10 @@ export class AnthropicBatchAdapter extends BaseBatchAdapter
         const response = await this.request( {
             url : `${this.#baseUrl}/messages/batches/${encodeURIComponent( jobId )}/cancel`,
             init :
-            {
-                method  : 'POST',
-                headers : this.#buildHeaders( apiKey, false )
-            },
+                {
+                    method  : 'POST',
+                    headers : this.#buildHeaders( apiKey, false )
+                },
             signal    : options.signal,
             timeoutMs : options.timeoutMs
         } );
@@ -222,13 +222,13 @@ export class AnthropicBatchAdapter extends BaseBatchAdapter
                 messages.push( {
                     role : 'user',
                     content :
-                    [
-                        {
-                            type        : 'tool_result',
-                            tool_use_id : msg.toolCallId,
-                            content     : msg.content
-                        }
-                    ]
+                        [
+                            {
+                                type        : 'tool_result',
+                                tool_use_id : msg.toolCallId,
+                                content     : msg.content
+                            }
+                        ]
                 } );
                 continue;
             }

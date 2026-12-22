@@ -481,10 +481,10 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
                     payload.toolConfig =
                         {
                             functionCallingConfig :
-                        {
-                            mode                 : 'ANY',
-                            allowedFunctionNames : [ request.toolChoice.name ]
-                        }
+                                {
+                                    mode                 : 'ANY',
+                                    allowedFunctionNames : [ request.toolChoice.name ]
+                                }
                         };
                 }
             }

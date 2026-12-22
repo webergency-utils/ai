@@ -161,19 +161,19 @@ describe( 'OpenAIBatchAdapter', () =>
                 {
                     customId : 'req-1',
                     request :
-                    {
-                        systemPrompt : 'be brief',
-                        messages :
-                        [
-                            { role : 'user', name : 'alice', content : 'hi' },
-                            { role : 'assistant', content : '', toolCalls : [ { id : 'tc1', name : 'lookup', arguments : { q : 'x' } } ] },
-                            { role : 'tool', toolCallId : 'tc1', content : '{"ok":true}' },
-                            { role : 'user', content : 'look', attachments : [ { type : 'image', mimeType : 'image/png', url : 'https://example.com/a.png' } ] }
-                        ],
-                        tools      : [ { name : 'lookup', description : 'lookup fn', parameters : { type : 'object' } } ],
-                        toolChoice : { name : 'lookup' },
-                        rawOptions : { user : 'u1' }
-                    }
+                        {
+                            systemPrompt : 'be brief',
+                            messages :
+                                [
+                                    { role : 'user', name : 'alice', content : 'hi' },
+                                    { role : 'assistant', content : '', toolCalls : [ { id : 'tc1', name : 'lookup', arguments : { q : 'x' } } ] },
+                                    { role : 'tool', toolCallId : 'tc1', content : '{"ok":true}' },
+                                    { role : 'user', content : 'look', attachments : [ { type : 'image', mimeType : 'image/png', url : 'https://example.com/a.png' } ] }
+                                ],
+                            tools      : [ { name : 'lookup', description : 'lookup fn', parameters : { type : 'object' } } ],
+                            toolChoice : { name : 'lookup' },
+                            rawOptions : { user : 'u1' }
+                        }
                 }
             ],
             { metadata : { tag : 'nightly' } }
@@ -216,27 +216,27 @@ describe( 'OpenAIBatchAdapter', () =>
                 JSON.stringify( {
                     custom_id : 'ok-1',
                     response :
-                {
-                    status_code : 200,
-                    body :
-                    {
-                        model        : 'gpt-4o-2024-08-06',
-                        service_tier : 'batch',
-                        choices :
-                        [
-                            {
-                                message :
+                        {
+                            status_code : 200,
+                            body :
                                 {
-                                    content           : 'hi',
-                                    reasoning_content : 'thought',
-                                    tool_calls        : [ { id : 't1', type : 'function', function : { name : 'fn', arguments : '{"a":1}' } } ]
-                                },
-                                finish_reason : 'tool_calls'
-                            }
-                        ],
-                        usage : { prompt_tokens : 10, completion_tokens : 5, total_tokens : 15, cost : 0.01 }
-                    }
-                }
+                                    model        : 'gpt-4o-2024-08-06',
+                                    service_tier : 'batch',
+                                    choices :
+                                        [
+                                            {
+                                                message :
+                                                    {
+                                                        content           : 'hi',
+                                                        reasoning_content : 'thought',
+                                                        tool_calls        : [ { id : 't1', type : 'function', function : { name : 'fn', arguments : '{"a":1}' } } ]
+                                                    },
+                                                finish_reason : 'tool_calls'
+                                            }
+                                        ],
+                                    usage : { prompt_tokens : 10, completion_tokens : 5, total_tokens : 15, cost : 0.01 }
+                                }
+                        }
                 } ),
                 JSON.stringify( {
                     custom_id : 'err-1',
@@ -324,30 +324,30 @@ describe( 'OpenAIBatchAdapter', () =>
                 JSON.stringify( {
                     custom_id : 's1',
                     response :
-                    {
-                        status_code : 200,
-                        body :
                         {
-                            choices : [ { message : { content : 'a', reasoning : 'r' }, finish_reason : 'stop' } ],
-                            usage   : { prompt_tokens : 4, completion_tokens : 2 }
+                            status_code : 200,
+                            body :
+                                {
+                                    choices : [ { message : { content : 'a', reasoning : 'r' }, finish_reason : 'stop' } ],
+                                    usage   : { prompt_tokens : 4, completion_tokens : 2 }
+                                }
                         }
-                    }
                 } ),
                 JSON.stringify( {
                     custom_id : 's2',
                     response :
-                    {
-                        status_code : 200,
-                        body        : { choices : [ { message : { content : 'b' }, finish_reason : 'content_filter' } ] }
-                    }
+                        {
+                            status_code : 200,
+                            body        : { choices : [ { message : { content : 'b' }, finish_reason : 'content_filter' } ] }
+                        }
                 } ),
                 JSON.stringify( {
                     custom_id : 's3',
                     response :
-                    {
-                        status_code : 200,
-                        body        : { choices : [ { message : {}, finish_reason : 'weird' } ] }
-                    }
+                        {
+                            status_code : 200,
+                            body        : { choices : [ { message : {}, finish_reason : 'weird' } ] }
+                        }
                 } ),
                 JSON.stringify( { custom_id : 'e1', error : {} } ),
                 JSON.stringify( { custom_id : 'e2', response : { status_code : 500, body : {} } } ),
@@ -394,21 +394,21 @@ describe( 'AnthropicBatchAdapter', () =>
                 JSON.stringify( {
                     custom_id : 'a-1',
                     result :
-                {
-                    type : 'succeeded',
-                    message :
-                    {
-                        model       : 'claude-sonnet-4-5',
-                        stop_reason : 'end_turn',
-                        content :
-                        [
-                            { type : 'thinking', thinking : 'plan' },
-                            { type : 'text', text : 'answer' },
-                            { type : 'tool_use', id : 'u1', name : 'fn', input : { k : 'v' } }
-                        ],
-                        usage : { input_tokens : 20, output_tokens : 10, cache_read_input_tokens : 5, cache_creation_input_tokens : 3 }
-                    }
-                }
+                        {
+                            type : 'succeeded',
+                            message :
+                                {
+                                    model       : 'claude-sonnet-4-5',
+                                    stop_reason : 'end_turn',
+                                    content :
+                                        [
+                                            { type : 'thinking', thinking : 'plan' },
+                                            { type : 'text', text : 'answer' },
+                                            { type : 'tool_use', id : 'u1', name : 'fn', input : { k : 'v' } }
+                                        ],
+                                    usage : { input_tokens : 20, output_tokens : 10, cache_read_input_tokens : 5, cache_creation_input_tokens : 3 }
+                                }
+                        }
                 } ),
                 JSON.stringify( {
                     custom_id : 'a-2',
@@ -455,18 +455,18 @@ describe( 'AnthropicBatchAdapter', () =>
             {
                 customId : 'a-1',
                 request :
-                {
-                    systemPrompt : 'sys',
-                    messages :
-                    [
-                        { role : 'system', content : 'extra' },
-                        { role : 'user', content : 'hi' },
-                        { role : 'assistant', content : 'calling', toolCalls : [ { id : 'u1', name : 'fn', arguments : { a : 1 } } ] },
-                        { role : 'tool', toolCallId : 'u1', content : 'ok' },
-                        { role : 'user', content : 'img', attachments : [ { type : 'image', mimeType : 'image/png', url : 'https://example.com/a.png' } ] }
-                    ],
-                    tools : [ { name : 'fn', description : 'd', parameters : { type : 'object' } } ]
-                }
+                    {
+                        systemPrompt : 'sys',
+                        messages :
+                            [
+                                { role : 'system', content : 'extra' },
+                                { role : 'user', content : 'hi' },
+                                { role : 'assistant', content : 'calling', toolCalls : [ { id : 'u1', name : 'fn', arguments : { a : 1 } } ] },
+                                { role : 'tool', toolCallId : 'u1', content : 'ok' },
+                                { role : 'user', content : 'img', attachments : [ { type : 'image', mimeType : 'image/png', url : 'https://example.com/a.png' } ] }
+                            ],
+                        tools : [ { name : 'fn', description : 'd', parameters : { type : 'object' } } ]
+                    }
             }
         ] );
         const items = await collect( adapter.results( 'msgbatch_1' ) );
@@ -567,49 +567,49 @@ describe( 'GeminiBatchAdapter', () =>
                 done     : true,
                 metadata : { state : 'JOB_STATE_SUCCEEDED' },
                 response :
-                {
-                    inlinedResponses :
                     {
                         inlinedResponses :
-                        [
                             {
-                                metadata : { key : 'g-1' },
-                                response :
-                                {
-                                    modelVersion : 'gemini-2.5-flash',
-                                    candidates :
+                                inlinedResponses :
                                     [
                                         {
-                                            content :
-                                            {
-                                                parts :
-                                                [
-                                                    { thought : true, text : 'thinking' },
-                                                    { text : 'hello gemini' },
-                                                    { functionCall : { name : 'calc', args : { x : 2 } } }
-                                                ]
-                                            },
-                                            finishReason : 'STOP'
+                                            metadata : { key : 'g-1' },
+                                            response :
+                                                {
+                                                    modelVersion : 'gemini-2.5-flash',
+                                                    candidates :
+                                                        [
+                                                            {
+                                                                content :
+                                                                    {
+                                                                        parts :
+                                                                            [
+                                                                                { thought : true, text : 'thinking' },
+                                                                                { text : 'hello gemini' },
+                                                                                { functionCall : { name : 'calc', args : { x : 2 } } }
+                                                                            ]
+                                                                    },
+                                                                finishReason : 'STOP'
+                                                            }
+                                                        ],
+                                                    usageMetadata :
+                                                        {
+                                                            promptTokenCount        : 30,
+                                                            candidatesTokenCount    : 12,
+                                                            totalTokenCount         : 42,
+                                                            cachedContentTokenCount : 10,
+                                                            thoughtsTokenCount      : 5,
+                                                            serviceTier             : 'batch'
+                                                        }
+                                                }
+                                        },
+                                        {
+                                            metadata : { key : 'g-2' },
+                                            error    : { code : 400, message : 'bad item' }
                                         }
-                                    ],
-                                    usageMetadata :
-                                    {
-                                        promptTokenCount        : 30,
-                                        candidatesTokenCount    : 12,
-                                        totalTokenCount         : 42,
-                                        cachedContentTokenCount : 10,
-                                        thoughtsTokenCount      : 5,
-                                        serviceTier             : 'batch'
-                                    }
-                                }
-                            },
-                            {
-                                metadata : { key : 'g-2' },
-                                error    : { code : 400, message : 'bad item' }
+                                    ]
                             }
-                        ]
                     }
-                }
             } ) )
             .mockResolvedValueOnce( new Response( '', { status : 200 } ) )
             .mockResolvedValueOnce( jsonResponse( { name : 'batches/err', done : true, error : { message : 'failed' } } ) )
@@ -634,17 +634,17 @@ describe( 'GeminiBatchAdapter', () =>
                 {
                     customId : 'g-1',
                     request :
-                    {
-                        systemPrompt : 'sys',
-                        messages :
-                        [
-                            { role : 'system', content : 'extra' },
-                            { role : 'user', content : 'hi' },
-                            { role : 'tool', name : 'calc', content : '4' },
-                            { role : 'assistant', content : 'done' }
-                        ],
-                        tools : [ { name : 'calc', description : 'math', parameters : { type : 'object' } } ]
-                    }
+                        {
+                            systemPrompt : 'sys',
+                            messages :
+                                [
+                                    { role : 'system', content : 'extra' },
+                                    { role : 'user', content : 'hi' },
+                                    { role : 'tool', name : 'calc', content : '4' },
+                                    { role : 'assistant', content : 'done' }
+                                ],
+                            tools : [ { name : 'calc', description : 'math', parameters : { type : 'object' } } ]
+                        }
                 }
             ],
             { metadata : { displayName : 'test-batch' } }
@@ -696,14 +696,14 @@ describe( 'GeminiBatchAdapter', () =>
             {
                 customId : 'a',
                 request :
-                {
-                    messages :
-                    [
-                        { role : 'user', content : 'img', attachments : [ { type : 'image', mimeType : 'image/png', data : 'AAAA' } ] },
-                        { role : 'tool', toolCallId : 'tc-1', content : 'res' }
-                    ],
-                    rawOptions : { cachedContent : 'c1' }
-                }
+                    {
+                        messages :
+                            [
+                                { role : 'user', content : 'img', attachments : [ { type : 'image', mimeType : 'image/png', data : 'AAAA' } ] },
+                                { role : 'tool', toolCallId : 'tc-1', content : 'res' }
+                            ],
+                        rawOptions : { cachedContent : 'c1' }
+                    }
             }
         ] );
         const sent = JSON.parse( vi.mocked( fetch ).mock.calls[0][1]?.body as string );
@@ -733,18 +733,18 @@ describe( 'GeminiBatchAdapter', () =>
                 model    : 'gemini-2.5-flash',
                 status   : 'completed',
                 raw :
-                {
-                    response :
                     {
-                        inlinedResponses :
-                        [
-                            { response : { candidates : [ { finishReason : 'MAX_TOKENS', content : { parts : [] } } ], usageMetadata : { promptTokenCount : 3, candidatesTokenCount : 4, cacheCreationTokenCount : 1 } } },
-                            { response : { candidates : [ { finishReason : 'SAFETY', content : { parts : [] } } ] } },
-                            { response : { candidates : [ { finishReason : 'OTHER', content : { parts : [] } } ] } },
-                            { error : {} }
-                        ]
+                        response :
+                            {
+                                inlinedResponses :
+                                    [
+                                        { response : { candidates : [ { finishReason : 'MAX_TOKENS', content : { parts : [] } } ], usageMetadata : { promptTokenCount : 3, candidatesTokenCount : 4, cacheCreationTokenCount : 1 } } },
+                                        { response : { candidates : [ { finishReason : 'SAFETY', content : { parts : [] } } ] } },
+                                        { response : { candidates : [ { finishReason : 'OTHER', content : { parts : [] } } ] } },
+                                        { error : {} }
+                                    ]
+                            }
                     }
-                }
             };
         const flatItems = await collect( adapter.results( flatJob ) );
         expect( flatItems ).toHaveLength( 4 );
@@ -765,12 +765,12 @@ describe( 'GeminiBatchAdapter', () =>
                 model    : 'gemini-2.5-flash',
                 status   : 'completed',
                 raw :
-                {
-                    metadata :
                     {
-                        output : { inlinedResponses : { inlinedResponses : [ { metadata : { key : 'mk' }, response : { candidates : [ { content : { parts : [ { text : 'ok' } ] } } ] } } ] } }
+                        metadata :
+                            {
+                                output : { inlinedResponses : { inlinedResponses : [ { metadata : { key : 'mk' }, response : { candidates : [ { content : { parts : [ { text : 'ok' } ] } } ] } } ] } }
+                            }
                     }
-                }
             };
         const metaItems = await collect( adapter.results( metaJob ) );
         expect( metaItems[0].customId ).toBe( 'mk' );
@@ -793,25 +793,25 @@ describe( 'MeteredBatchModel and BatchRegistry', () =>
                 {
                     customId : 'item-1',
                     response :
-                {
-                    content      : 'ok',
-                    role         : 'assistant',
-                    model        : 'gpt-6.2-sol-2026-01-01',
-                    finishReason : 'stop',
-                    usage        : { promptTokens : 100_000, completionTokens : 0, totalTokens : 100_000 },
-                    raw          : {}
-                }
+                        {
+                            content      : 'ok',
+                            role         : 'assistant',
+                            model        : 'gpt-6.2-sol-2026-01-01',
+                            finishReason : 'stop',
+                            usage        : { promptTokens : 100_000, completionTokens : 0, totalTokens : 100_000 },
+                            raw          : {}
+                        }
                 },
                 {
                     customId : 'item-2',
                     response :
-                {
-                    content      : 'no usage',
-                    role         : 'assistant',
-                    usageMissing : true,
-                    finishReason : 'stop',
-                    raw          : {}
-                }
+                        {
+                            content      : 'no usage',
+                            role         : 'assistant',
+                            usageMissing : true,
+                            finishReason : 'stop',
+                            raw          : {}
+                        }
                 },
                 {
                     customId : 'item-3',

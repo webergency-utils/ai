@@ -259,9 +259,9 @@ export function decisionScorer<TOutput = unknown>( decisionModel: DecisionModel,
             const response = await decisionModel.decide( {
                 input : inputPayload,
                 questions :
-                {
-                    rubric : question.yesNo( { instructions : rubric.question } )
-                }
+                    {
+                        rubric : question.yesNo( { instructions : rubric.question } )
+                    }
             } );
 
             const probability = response.answers.rubric.probability;

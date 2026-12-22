@@ -126,13 +126,13 @@ describe( 'Hierarchical Tracing E2E Dashboard Flow (U7)', () =>
                             content      : 'Fetching intel report 42...',
                             finishReason : 'tool_calls',
                             toolCalls : 
-                            [
-                                {
-                                    id        : 'call_1',
-                                    name      : 'get_intel_report',
-                                    arguments : { reportId : 'report_42' }
-                                }
-                            ],
+                                [
+                                    {
+                                        id        : 'call_1',
+                                        name      : 'get_intel_report',
+                                        arguments : { reportId : 'report_42' }
+                                    }
+                                ],
                             usage : { promptTokens : 100, completionTokens : 25, totalTokens : 125 },
                             raw   : {}
                         };
@@ -340,13 +340,13 @@ describe( 'Hierarchical Tracing E2E Dashboard Flow (U7)', () =>
                             content      : 'Calling failing tool',
                             finishReason : 'tool_calls',
                             toolCalls : 
-                            [
-                                {
-                                    id        : 'c_fail',
-                                    name      : 'failing_tool',
-                                    arguments : { reason : 'test' }
-                                }
-                            ],
+                                [
+                                    {
+                                        id        : 'c_fail',
+                                        name      : 'failing_tool',
+                                        arguments : { reason : 'test' }
+                                    }
+                                ],
                             usage : { promptTokens : 20, completionTokens : 10, totalTokens : 30 },
                             raw   : {}
                         };

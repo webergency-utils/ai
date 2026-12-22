@@ -151,27 +151,27 @@ describe( 'RouterModel', () =>
         // Arrange
         const m1 = makeMockModel( 'openai', 'gpt-4o', {
             capabilities :
-            {
-                structuredOutput    : true,
-                embeddings          : true,
-                reasoningContent    : true,
-                promptCacheControl  : true,
-                requestCacheControl : true,
-                reasoningEffort     : true,
-                multimodal          : { image : true, audio : true, video : false, document : true }
-            }
+                {
+                    structuredOutput    : true,
+                    embeddings          : true,
+                    reasoningContent    : true,
+                    promptCacheControl  : true,
+                    requestCacheControl : true,
+                    reasoningEffort     : true,
+                    multimodal          : { image : true, audio : true, video : false, document : true }
+                }
         } );
         const m2 = makeMockModel( 'openai', 'gpt-4o', {
             capabilities :
-            {
-                structuredOutput    : true,
-                embeddings          : false,
-                reasoningContent    : false,
-                promptCacheControl  : true,
-                requestCacheControl : false,
-                reasoningEffort     : true,
-                multimodal          : { image : true, audio : false, video : false, document : true }
-            }
+                {
+                    structuredOutput    : true,
+                    embeddings          : false,
+                    reasoningContent    : false,
+                    promptCacheControl  : true,
+                    requestCacheControl : false,
+                    reasoningEffort     : true,
+                    multimodal          : { image : true, audio : false, video : false, document : true }
+                }
         } );
         const m3 = makeMockModel( 'custom', 'bare' );
 

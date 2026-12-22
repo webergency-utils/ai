@@ -85,12 +85,12 @@ function mergeCapabilities( targets: readonly RouterTarget[] ): ModelCapabilitie
         requestCacheControl : caps.every( ( c ) => {return Boolean( c.requestCacheControl );} ),
         reasoningEffort     : caps.every( ( c ) => {return Boolean( c.reasoningEffort );} ),
         multimodal :
-        {
-            image    : caps.every( ( c ) => {return c.multimodal.image;} ),
-            audio    : caps.every( ( c ) => {return c.multimodal.audio;} ),
-            video    : caps.every( ( c ) => {return c.multimodal.video;} ),
-            document : caps.every( ( c ) => {return c.multimodal.document;} )
-        }
+            {
+                image    : caps.every( ( c ) => {return c.multimodal.image;} ),
+                audio    : caps.every( ( c ) => {return c.multimodal.audio;} ),
+                video    : caps.every( ( c ) => {return c.multimodal.video;} ),
+                document : caps.every( ( c ) => {return c.multimodal.document;} )
+            }
     };
 }
 
@@ -367,12 +367,12 @@ export class RouterModel implements LanguageModel
             const response = await router.model.decide( {
                 input : extractDecisionInput( request ),
                 questions :
-                {
-                    route : question.choice(
-                        labels,
-                        router.instructions ? { instructions : router.instructions } : {}
-                    )
-                },
+                    {
+                        route : question.choice(
+                            labels,
+                            router.instructions ? { instructions : router.instructions } : {}
+                        )
+                    },
                 signal : request.signal
             } );
 

@@ -21,14 +21,14 @@ type GeminiImageResponsePayload =
         candidates? : Array<
             {
                 content? :
-                {
-                    parts? : Array<
-                        {
-                            text?       : string
-                            inlineData? : { mimeType? : string, data? : string }
-                        }
-                    >
-                }
+                    {
+                        parts? : Array<
+                            {
+                                text?       : string
+                                inlineData? : { mimeType? : string, data? : string }
+                            }
+                        >
+                    }
             }
         >
         usageMetadata? : GeminiUsageMetadata
@@ -47,12 +47,12 @@ type OpenAIImageResponsePayload =
         output_format? : string
         model?         : string
         usage?         :
-        {
-            input_tokens?  : number
-            output_tokens? : number
-            total_tokens?  : number
-            [key: string]  : unknown
-        }
+            {
+                input_tokens?  : number
+                output_tokens? : number
+                total_tokens?  : number
+                [key: string]  : unknown
+            }
     }
 
 function resolveMediaTransportOptions(

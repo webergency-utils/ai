@@ -97,11 +97,11 @@ describe( 'compaction', () =>
                         role    : 'user',
                         content : '',
                         attachments :
-                    [
-                        { type : 'image', mimeType : 'image/png', data : 'short' },
-                        { type : 'document', mimeType : 'text/plain', data : new Uint8Array( 2048 ) },
-                        { type : 'image', mimeType : 'image/jpeg', url : 'https://example.com/a.jpg' }
-                    ]
+                            [
+                                { type : 'image', mimeType : 'image/png', data : 'short' },
+                                { type : 'document', mimeType : 'text/plain', data : new Uint8Array( 2048 ) },
+                                { type : 'image', mimeType : 'image/jpeg', url : 'https://example.com/a.jpg' }
+                            ]
                     }
                 ];
             const emptyToolCalls: ChatMessage[] =
@@ -209,10 +209,10 @@ describe( 'compaction', () =>
                     role    : 'assistant',
                     content : '',
                     toolCalls :
-                [
-                    { id : 't1', name : 'fetch_a', arguments : {} },
-                    { id : 't2', name : 'fetch_b', arguments : {} }
-                ]
+                        [
+                            { id : 't1', name : 'fetch_a', arguments : {} },
+                            { id : 't2', name : 'fetch_b', arguments : {} }
+                        ]
                 };
             const toolRes1: ChatMessage = { role : 'tool', toolCallId : 't1', name : 'fetch_a', content : 'res a' };
             const toolRes2: ChatMessage = { role : 'tool', toolCallId : 't2', name : 'fetch_b', content : 'res b' };
@@ -566,9 +566,9 @@ describe( 'compaction', () =>
                     model,
                     compactor,
                     guardrails :
-                    {
-                        output : [ () => {return { allow : false, reason : 'blocked output' };} ]
-                    }
+                        {
+                            output : [ () => {return { allow : false, reason : 'blocked output' };} ]
+                        }
                 } );
             const messages: ChatMessage[] =
                 [

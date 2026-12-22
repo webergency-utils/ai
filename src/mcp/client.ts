@@ -1162,12 +1162,12 @@ export class MCPClient
         return {
             ...( params ?? {} ),
             _meta :
-            {
-                ...existingMeta,
-                [MCP_META_KEYS.PROTOCOL_VERSION]    : STATELESS_PROTOCOL_VERSION,
-                [MCP_META_KEYS.CLIENT_INFO]         : CLIENT_INFO,
-                [MCP_META_KEYS.CLIENT_CAPABILITIES] : this.#clientCapabilities()
-            }
+                {
+                    ...existingMeta,
+                    [MCP_META_KEYS.PROTOCOL_VERSION]    : STATELESS_PROTOCOL_VERSION,
+                    [MCP_META_KEYS.CLIENT_INFO]         : CLIENT_INFO,
+                    [MCP_META_KEYS.CLIENT_CAPABILITIES] : this.#clientCapabilities()
+                }
         };
     }
 

@@ -1,6 +1,6 @@
 # @webergency-utils/ai
 
-High-performance, developer-first TypeScript AI toolkit providing protocol-level model execution, multimodal support, dynamic provider imports, abstract storage contracts, token spend tracking, Model Context Protocol (MCP) tooling, and autonomous agent orchestration. ESM-only, for Node.js `>=20.3.0` (Bun smoke-tested, see [Runtime support](#runtime-support)).
+High-performance, developer-first TypeScript AI toolkit providing protocol-level model execution, multimodal support, dynamic provider imports, abstract storage contracts, token spend tracking, Model Context Protocol (MCP) tooling, and autonomous agent orchestration. ESM-only, for Node.js `>=22.12.0` (Bun smoke-tested, see [Runtime support](#runtime-support)).
 
 [![npm version](https://img.shields.io/npm/v/%40webergency-utils%2Fai)](https://www.npmjs.com/package/@webergency-utils/ai)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -61,7 +61,7 @@ npm install @webergency-utils/ai
 
 | Runtime | Status |
 |---|---|
-| Node.js `>=20.3.0` | Full test suite on Node 20, 22 and 24 (Linux), plus Node 22 on Windows. |
+| Node.js `>=22.12.0` | Full test suite on Node 22 and 24 (Linux), plus Node 22 on Windows. |
 | Bun | Smoke-tested in CI: the packed tarball is imported under Bun, and the core, provider (recorded replay), in-memory storage and in-memory MCP test files run under `bun x --bun vitest`. The full suite (and the Node-specific storage drivers) is not run on Bun. |
 
 The package is **ESM-only** (`"type": "module"`, `import` conditions only). From CommonJS use dynamic `import()`. Nothing in the package has install-time side effects (`"sideEffects": false`), and no vendor SDK is required: the built-in adapters use `fetch`.

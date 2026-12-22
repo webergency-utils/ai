@@ -297,12 +297,12 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
                     yield createStreamChunk( '', 
                         {
                             deltaToolCall : 
-                        {
-                            index,
-                            id        : block.id,
-                            name      : block.name,
-                            arguments : ''
-                        },
+                                {
+                                    index,
+                                    id        : block.id,
+                                    name      : block.name,
+                                    arguments : ''
+                                },
                             raw : eventData
                         } );
                 }
@@ -339,12 +339,12 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
                     yield createStreamChunk( '', 
                         {
                             deltaToolCall : 
-                        {
-                            index,
-                            id        : toolInfo?.id,
-                            name      : toolInfo?.name,
-                            arguments : delta.partial_json
-                        },
+                                {
+                                    index,
+                                    id        : toolInfo?.id,
+                                    name      : toolInfo?.name,
+                                    arguments : delta.partial_json
+                                },
                             raw : eventData
                         } );
                 }

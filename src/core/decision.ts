@@ -77,8 +77,8 @@ export interface YesNoAnswer
 export type DecisionAnswer<Q extends DecisionQuestion> =
     Q extends ChoiceQuestion<infer L> ? ChoiceAnswer<L>
         : Q extends ScoreQuestion ? ScoreAnswer
-            : Q extends YesNoQuestion ? YesNoAnswer
-                : never;
+        : Q extends YesNoQuestion ? YesNoAnswer
+        : never;
 
 export type DecisionAnswers<Q extends DecisionQuestions> =
     {

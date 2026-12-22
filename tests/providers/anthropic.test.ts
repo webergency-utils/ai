@@ -26,20 +26,20 @@ describe( 'AnthropicProviderAdapter', () =>
                 type : 'message',
                 role : 'assistant',
                 content : 
-            [
-                {
-                    type : 'text',
-                    text : 'Claude response text'
-                }
-            ],
+                    [
+                        {
+                            type : 'text',
+                            text : 'Claude response text'
+                        }
+                    ],
                 stop_reason : 'end_turn',
                 usage : 
-            {
-                input_tokens                : 400,
-                output_tokens               : 50,
-                cache_read_input_tokens     : 1600,
-                cache_creation_input_tokens : 100
-            }
+                    {
+                        input_tokens                : 400,
+                        output_tokens               : 50,
+                        cache_read_input_tokens     : 1600,
+                        cache_creation_input_tokens : 100
+                    }
             };
 
         vi.mocked( fetch ).mockResolvedValue( {
@@ -94,18 +94,18 @@ describe( 'AnthropicProviderAdapter', () =>
         const mockResponseData = 
             {
                 content : 
-            [
-                {
-                    type : 'text',
-                    text : 'Checking database...'
-                },
-                {
-                    type  : 'tool_use',
-                    id    : 'toolu_123',
-                    name  : 'sql_query',
-                    input : { query : 'SELECT * FROM users' }
-                }
-            ],
+                    [
+                        {
+                            type : 'text',
+                            text : 'Checking database...'
+                        },
+                        {
+                            type  : 'tool_use',
+                            id    : 'toolu_123',
+                            name  : 'sql_query',
+                            input : { query : 'SELECT * FROM users' }
+                        }
+                    ],
                 stop_reason : 'tool_use'
             };
 

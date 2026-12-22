@@ -428,10 +428,10 @@ function encodeSpan( span: Span, ctx: EncodeContext ): OTLPSpan
             attributes        : applyCompat( attributes, ctx.options.genaiCompat ),
             ...( events.length > 0 ? { events } : {} ),
             status : 
-            {
-                code : isError ? 2 : 1, // 1 = OK, 2 = ERROR
-                ...( message !== undefined ? { message } : {} )
-            }
+                {
+                    code : isError ? 2 : 1, // 1 = OK, 2 = ERROR
+                    ...( message !== undefined ? { message } : {} )
+                }
         };
 
     return otlpSpan;
@@ -513,22 +513,22 @@ export function exportTracesToOTLP(
 
     return {
         resourceSpans : 
-        [
-            {
-                resource : { attributes : resourceAttributes( options ) },
-                scopeSpans : 
-                [
-                    {
-                        scope : 
-                        {
-                            name    : '@webergency-utils/ai',
-                            version : '0.1.0'
-                        },
-                        spans
-                    }
-                ]
-            }
-        ]
+            [
+                {
+                    resource : { attributes : resourceAttributes( options ) },
+                    scopeSpans : 
+                        [
+                            {
+                                scope : 
+                                    {
+                                        name    : '@webergency-utils/ai',
+                                        version : '0.1.0'
+                                    },
+                                spans
+                            }
+                        ]
+                }
+            ]
     };
 }
 

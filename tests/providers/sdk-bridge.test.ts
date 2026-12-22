@@ -41,20 +41,20 @@ describe( 'Vendor SDK Lazy Bridge', () =>
         const mockOpenAIClient = 
             {
                 chat : 
-            {
-                completions : 
-                {
-                    create : vi.fn().mockResolvedValue( 
-                        {
-                            choices : 
-                        [
+                    {
+                        completions : 
                             {
-                                message : { content : 'Bridged OpenAI response' }
+                                create : vi.fn().mockResolvedValue( 
+                                    {
+                                        choices : 
+                                            [
+                                                {
+                                                    message : { content : 'Bridged OpenAI response' }
+                                                }
+                                            ]
+                                    } )
                             }
-                        ]
-                        } )
-                }
-            }
+                    }
             };
 
         const bridge = createSDKBridge( 'openai', 'gpt-4o', mockOpenAIClient );
@@ -101,18 +101,18 @@ describe( 'Vendor SDK Lazy Bridge', () =>
         const mockAnthropicClient = 
             {
                 messages : 
-            {
-                create : vi.fn().mockResolvedValue( 
                     {
-                        content : 
-                    [
-                        {
-                            type : 'text',
-                            text : 'Bridged Claude response'
-                        }
-                    ]
-                    } )
-            }
+                        create : vi.fn().mockResolvedValue( 
+                            {
+                                content : 
+                                    [
+                                        {
+                                            type : 'text',
+                                            text : 'Bridged Claude response'
+                                        }
+                                    ]
+                            } )
+                    }
             };
 
         const bridge = createSDKBridge( 'anthropic', 'claude-3-7-sonnet', mockAnthropicClient );
@@ -134,12 +134,12 @@ describe( 'Vendor SDK Lazy Bridge', () =>
         const mockGeminiClient = 
             {
                 models : 
-            {
-                generateContent : vi.fn().mockResolvedValue( 
                     {
-                        text : () => {return 'Bridged Gemini response';}
-                    } )
-            }
+                        generateContent : vi.fn().mockResolvedValue( 
+                            {
+                                text : () => {return 'Bridged Gemini response';}
+                            } )
+                    }
             };
 
         const bridge = createSDKBridge( 'gemini', 'gemini-2.5-flash', mockGeminiClient );

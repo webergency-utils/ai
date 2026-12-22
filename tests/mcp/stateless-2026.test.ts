@@ -160,11 +160,11 @@ describe( 'MCPServer server/discover and stateless _meta', () =>
                 id      : 2,
                 method  : 'tools/call',
                 params :
-                {
-                    name      : 'echo',
-                    arguments : { text : 'hi' },
-                    _meta     : { [MCP_META_KEYS.PROTOCOL_VERSION] : STATELESS_PROTOCOL_VERSION }
-                }
+                    {
+                        name      : 'echo',
+                        arguments : { text : 'hi' },
+                        _meta     : { [MCP_META_KEYS.PROTOCOL_VERSION] : STATELESS_PROTOCOL_VERSION }
+                    }
             },
             undefined,
             connection
@@ -190,9 +190,9 @@ describe( 'MCPServer server/discover and stateless _meta', () =>
                 id      : 3,
                 method  : 'tools/list',
                 params :
-                {
-                    _meta : { [MCP_META_KEYS.PROTOCOL_VERSION] : badVersion }
-                }
+                    {
+                        _meta : { [MCP_META_KEYS.PROTOCOL_VERSION] : badVersion }
+                    }
             },
             undefined,
             connection
@@ -293,10 +293,10 @@ describe( 'MCPClient stateless and auto modes (InMemoryTransport)', () =>
             {
                 return {
                     result :
-                    {
-                        protocolVersions : [ '2025-11-25' ],
-                        capabilities     : { tools : {} }
-                    }
+                        {
+                            protocolVersions : [ '2025-11-25' ],
+                            capabilities     : { tools : {} }
+                        }
                 };
             }
         } );
@@ -359,11 +359,11 @@ describe( 'MCPClient stateless and auto modes (InMemoryTransport)', () =>
             {
                 return {
                     result :
-                    {
-                        protocolVersion : LEGACY_LATEST_PROTOCOL_VERSION,
-                        capabilities    : { tools : {} },
-                        serverInfo      : { name : 'legacy', version : '1.0' }
-                    }
+                        {
+                            protocolVersion : LEGACY_LATEST_PROTOCOL_VERSION,
+                            capabilities    : { tools : {} },
+                            serverInfo      : { name : 'legacy', version : '1.0' }
+                        }
                 };
             }
         } );
@@ -382,20 +382,20 @@ describe( 'MCPClient stateless and auto modes (InMemoryTransport)', () =>
             {
                 return {
                     result :
-                    {
-                        protocolVersions : [ LEGACY_LATEST_PROTOCOL_VERSION ],
-                        capabilities     : { tools : {} }
-                    }
+                        {
+                            protocolVersions : [ LEGACY_LATEST_PROTOCOL_VERSION ],
+                            capabilities     : { tools : {} }
+                        }
                 };
             },
             initialize : () =>
             {
                 return {
                     result :
-                    {
-                        protocolVersion : LEGACY_LATEST_PROTOCOL_VERSION,
-                        capabilities    : { tools : {} }
-                    }
+                        {
+                            protocolVersion : LEGACY_LATEST_PROTOCOL_VERSION,
+                            capabilities    : { tools : {} }
+                        }
                 };
             }
         } );

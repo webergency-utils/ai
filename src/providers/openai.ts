@@ -357,11 +357,11 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
                 return {
                     type : 'function',
                     function : 
-                    {
-                        name        : tool.name,
-                        description : tool.description,
-                        parameters  : toJsonSchema( tool.parameters )
-                    }
+                        {
+                            name        : tool.name,
+                            description : tool.description,
+                            parameters  : toJsonSchema( tool.parameters )
+                        }
                 };
             } );
 
@@ -503,10 +503,10 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
                         id   : tc.id,
                         type : 'function',
                         function : 
-                        {
-                            name      : tc.name,
-                            arguments : typeof tc.arguments === 'string' ? tc.arguments : JSON.stringify( tc.arguments )
-                        }
+                            {
+                                name      : tc.name,
+                                arguments : typeof tc.arguments === 'string' ? tc.arguments : JSON.stringify( tc.arguments )
+                            }
                     };
                 } );
             }

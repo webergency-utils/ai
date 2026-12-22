@@ -23,24 +23,24 @@ describe( 'GeminiProviderAdapter', () =>
         const mockResponseData = 
             {
                 candidates : 
-            [
-                {
-                    content : 
-                    {
-                        role  : 'model',
-                        parts : [ { text : 'Gemini 2.5 Flash response' } ]
-                    },
-                    finishReason : 'STOP'
-                }
-            ],
+                    [
+                        {
+                            content : 
+                                {
+                                    role  : 'model',
+                                    parts : [ { text : 'Gemini 2.5 Flash response' } ]
+                                },
+                            finishReason : 'STOP'
+                        }
+                    ],
                 modelVersion : 'gemini-2.5-flash',
                 usageMetadata : 
-            {
-                promptTokenCount        : 25,
-                candidatesTokenCount    : 10,
-                totalTokenCount         : 35,
-                cachedContentTokenCount : 5
-            }
+                    {
+                        promptTokenCount        : 25,
+                        candidatesTokenCount    : 10,
+                        totalTokenCount         : 35,
+                        cachedContentTokenCount : 5
+                    }
             };
 
         vi.mocked( fetch ).mockResolvedValue( {
@@ -105,20 +105,20 @@ describe( 'GeminiProviderAdapter', () =>
 
         await adapter.generate( {
             messages : 
-            [
-                {
-                    role    : 'user',
-                    content : 'What is this?',
-                    attachments : 
-                    [
-                        {
-                            type     : 'image',
-                            mimeType : 'image/png',
-                            data     : 'base64ImageBytes'
-                        }
-                    ]
-                }
-            ]
+                [
+                    {
+                        role    : 'user',
+                        content : 'What is this?',
+                        attachments : 
+                            [
+                                {
+                                    type     : 'image',
+                                    mimeType : 'image/png',
+                                    data     : 'base64ImageBytes'
+                                }
+                            ]
+                    }
+                ]
         } );
 
         const callArgs = vi.mocked( fetch ).mock.calls[0];
@@ -128,10 +128,10 @@ describe( 'GeminiProviderAdapter', () =>
             { text : 'What is this?' },
             {
                 inlineData : 
-                {
-                    mimeType : 'image/png',
-                    data     : 'base64ImageBytes'
-                }
+                    {
+                        mimeType : 'image/png',
+                        data     : 'base64ImageBytes'
+                    }
             }
         ] );
     } );
@@ -141,25 +141,25 @@ describe( 'GeminiProviderAdapter', () =>
         const mockResponseData = 
             {
                 candidates : 
-            [
-                {
-                    content : 
-                    {
-                        role : 'model',
-                        parts : 
-                        [
-                            {
-                                functionCall : 
+                    [
+                        {
+                            content : 
                                 {
-                                    name : 'lookup_user',
-                                    args : { userId : 'usr_456' }
-                                }
-                            }
-                        ]
-                    },
-                    finishReason : 'STOP'
-                }
-            ]
+                                    role : 'model',
+                                    parts : 
+                                        [
+                                            {
+                                                functionCall : 
+                                                    {
+                                                        name : 'lookup_user',
+                                                        args : { userId : 'usr_456' }
+                                                    }
+                                            }
+                                        ]
+                                },
+                            finishReason : 'STOP'
+                        }
+                    ]
             };
 
         vi.mocked( fetch ).mockResolvedValue( {

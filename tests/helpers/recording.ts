@@ -256,12 +256,12 @@ export function recordingFetch( realFetch: FetchLike, options: RecordingOptions 
         interactions.push(
             {
                 request :
-            {
-                method  : ( init?.method ?? 'GET' ).toUpperCase(),
-                url     : redactUrl( url ),
-                headers : allowlistHeaders( requestHeaders, REQUEST_HEADER_ALLOWLIST ),
-                body    : bodyText === undefined ? undefined : parseBody( bodyText )
-            },
+                    {
+                        method  : ( init?.method ?? 'GET' ).toUpperCase(),
+                        url     : redactUrl( url ),
+                        headers : allowlistHeaders( requestHeaders, REQUEST_HEADER_ALLOWLIST ),
+                        body    : bodyText === undefined ? undefined : parseBody( bodyText )
+                    },
                 response : recordedResponse
             } );
 

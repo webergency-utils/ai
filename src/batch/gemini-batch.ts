@@ -47,17 +47,17 @@ interface RawGeminiOperation
     done?     : boolean
     error?    : { message? : string, code? : number | string }
     metadata? :
-    {
-        state?      : string
-        createTime? : string
-        endTime?    : string
-        batchStats? : { requestCount? : string | number, successfulRequestCount? : string | number, failedRequestCount? : string | number }
-        output?     : { inlinedResponses? : { inlinedResponses? : RawGeminiInlinedEntry[] } | RawGeminiInlinedEntry[] }
-    }
+        {
+            state?      : string
+            createTime? : string
+            endTime?    : string
+            batchStats? : { requestCount? : string | number, successfulRequestCount? : string | number, failedRequestCount? : string | number }
+            output?     : { inlinedResponses? : { inlinedResponses? : RawGeminiInlinedEntry[] } | RawGeminiInlinedEntry[] }
+        }
     response? :
-    {
-        inlinedResponses? : { inlinedResponses? : RawGeminiInlinedEntry[] } | RawGeminiInlinedEntry[]
-    }
+        {
+            inlinedResponses? : { inlinedResponses? : RawGeminiInlinedEntry[] } | RawGeminiInlinedEntry[]
+        }
     [key: string] : unknown
 }
 
@@ -83,36 +83,36 @@ export class GeminiBatchAdapter extends BaseBatchAdapter
         const payload =
             {
                 batch :
-            {
-                displayName : options.metadata?.displayName ?? `batch-${this.model}`,
-                inputConfig :
-                {
-                    requests :
                     {
-                        requests : items.map( ( item ) =>
-                        {
-                            return {
-                                request  : this.#buildGenerateRequest( item.request ),
-                                metadata : { key : item.customId }
-                            };
-                        } )
+                        displayName : options.metadata?.displayName ?? `batch-${this.model}`,
+                        inputConfig :
+                            {
+                                requests :
+                                    {
+                                        requests : items.map( ( item ) =>
+                                        {
+                                            return {
+                                                request  : this.#buildGenerateRequest( item.request ),
+                                                metadata : { key : item.customId }
+                                            };
+                                        } )
+                                    }
+                            }
                     }
-                }
-            }
             };
 
         const response = await this.request( {
             url : `${this.#baseUrl}/${modelName}:batchGenerateContent`,
             init :
-            {
-                method : 'POST',
-                headers :
                 {
-                    'Content-Type'   : 'application/json',
-                    'x-goog-api-key' : apiKey
+                    method : 'POST',
+                    headers :
+                        {
+                            'Content-Type'   : 'application/json',
+                            'x-goog-api-key' : apiKey
+                        },
+                    body : JSON.stringify( payload )
                 },
-                body : JSON.stringify( payload )
-            },
             signal    : options.signal,
             timeoutMs : options.timeoutMs
         } );
@@ -126,10 +126,10 @@ export class GeminiBatchAdapter extends BaseBatchAdapter
         const response = await this.request( {
             url : `${this.#baseUrl}/${jobId}`,
             init :
-            {
-                method  : 'GET',
-                headers : { 'x-goog-api-key' : apiKey }
-            },
+                {
+                    method  : 'GET',
+                    headers : { 'x-goog-api-key' : apiKey }
+                },
             signal    : options.signal,
             timeoutMs : options.timeoutMs
         } );
@@ -160,11 +160,11 @@ export class GeminiBatchAdapter extends BaseBatchAdapter
                 yield {
                     customId,
                     error :
-                    {
-                        message : entry.error.message ?? 'Gemini batch item failed',
-                        code    : entry.error.code,
-                        raw     : entry
-                    }
+                        {
+                            message : entry.error.message ?? 'Gemini batch item failed',
+                            code    : entry.error.code,
+                            raw     : entry
+                        }
                 };
                 continue;
             }
@@ -182,10 +182,10 @@ export class GeminiBatchAdapter extends BaseBatchAdapter
         const response = await this.request( {
             url : `${this.#baseUrl}/${jobId}:cancel`,
             init :
-            {
-                method  : 'POST',
-                headers : { 'x-goog-api-key' : apiKey }
-            },
+                {
+                    method  : 'POST',
+                    headers : { 'x-goog-api-key' : apiKey }
+                },
             signal    : options.signal,
             timeoutMs : options.timeoutMs
         } );
@@ -234,15 +234,15 @@ export class GeminiBatchAdapter extends BaseBatchAdapter
                 contents.push( {
                     role : 'user',
                     parts :
-                    [
-                        {
-                            functionResponse :
+                        [
                             {
-                                name     : msg.name ?? msg.toolCallId ?? 'unknown',
-                                response : { result : msg.content }
+                                functionResponse :
+                                    {
+                                        name     : msg.name ?? msg.toolCallId ?? 'unknown',
+                                        response : { result : msg.content }
+                                    }
                             }
-                        }
-                    ]
+                        ]
                 } );
                 continue;
             }

@@ -20,14 +20,14 @@ type GeminiSpeechResponsePayload =
         candidates? : Array<
             {
                 content? :
-                {
-                    parts? : Array<
-                        {
-                            text?       : string
-                            inlineData? : { mimeType? : string, data? : string }
-                        }
-                    >
-                }
+                    {
+                        parts? : Array<
+                            {
+                                text?       : string
+                                inlineData? : { mimeType? : string, data? : string }
+                            }
+                        >
+                    }
             }
         >
         usageMetadata? : GeminiSpeechUsageMetadata
