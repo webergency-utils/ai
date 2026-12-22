@@ -8,10 +8,14 @@ const EXPECTED = {
     './providers' : [ 'createModel', 'OpenAIProviderAdapter' ],
     './storage'   : [ 'MemoryDocStore' ],
     './mcp'       : [ 'MCPClient', 'MCPServer' ],
-    './spend'     : [ 'SpendTracker' ],
+    './spend'     : [ 'SpendTracker', 'analyzeCacheEfficiency', 'formatCacheEfficiencyReport' ],
     './agent'     : [ 'Agent', 'createTool' ],
     './workflow'  : [ 'Workflow' ],
-    './trace'     : [ 'TraceCollector', 'exportTraceToOTLP' ]
+    './trace'     : [ 'TraceCollector', 'exportTraceToOTLP' ],
+    './batch'     : [ 'createBatchModel', 'MeteredBatchModel' ],
+    './testing'   : [ 'createMockModel', 'createRecordedModel', 'runEval' ],
+    './media'     : [ 'createImageModel', 'createSpeechModel' ],
+    './realtime'  : [ 'createRealtimeSession' ]
 };
 
 const NAME = '@webergency-utils/ai';

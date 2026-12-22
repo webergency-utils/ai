@@ -422,4 +422,76 @@ describe( 'AnthropicProviderAdapter', () =>
         expect( body3.output_config ).toBeUndefined();
         expect( body3.thinking ).toBeUndefined();
     } );
+
+    it( 'shallow-merges vendorOptions and rawOptions output_config with outputSchema and reasoningEffort', async () =>
+    {
+        vi.mocked( fetch ).mockImplementation( async () => ( {
+            ok     : true,
+            status : 200,
+            json   : async () => ( {
+                content     : [ { type : 'text', text : '{"ok":true}' } ],
+                stop_reason : 'end_turn'
+            } )
+        } as unknown as Response ) );
+
+        const adapter = new AnthropicProviderAdapter( {
+            provider      : 'anthropic',
+            model         : 'claude-sonnet-4-6',
+            apiKey        : 'sk-ant-mock-key',
+            vendorOptions : {
+                output_config : {
+                    effort      : 'medium',
+                    task_budget : { type : 'tokens', total : 4000 }
+                }
+            }
+        } );
+
+        const schema =
+            {
+                type       : 'object',
+                properties : { ok : { type : 'boolean' } },
+                required   : [ 'ok' ]
+            };
+
+        await adapter.generate( {
+            messages        : [ { role : 'user', content : 'hi' } ],
+            reasoningEffort : 'high',
+            outputSchema    : schema,
+            rawOptions      : {
+                output_config : {
+                    effort : 'low',
+                    extra  : 'raw'
+                }
+            }
+        } );
+
+        const body1 = JSON.parse( ( vi.mocked( fetch ).mock.calls.at( -1 )![1] as RequestInit ).body as string );
+
+        expect( body1.output_config ).toEqual( {
+            effort      : 'low',
+            extra       : 'raw',
+            task_budget : { type : 'tokens', total : 4000 },
+            format      : {
+                type : 'json_schema',
+                schema
+            }
+        } );
+
+        await adapter.generate( {
+            messages        : [ { role : 'user', content : 'hi' } ],
+            reasoningEffort : 'high',
+            outputSchema    : schema
+        } );
+
+        const body2 = JSON.parse( ( vi.mocked( fetch ).mock.calls.at( -1 )![1] as RequestInit ).body as string );
+
+        expect( body2.output_config ).toEqual( {
+            effort      : 'medium',
+            task_budget : { type : 'tokens', total : 4000 },
+            format      : {
+                type : 'json_schema',
+                schema
+            }
+        } );
+    } );
 } );

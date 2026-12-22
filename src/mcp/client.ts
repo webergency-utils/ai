@@ -8,6 +8,9 @@ import type {
     JSONRPCRequest, 
     JSONRPCResponse, 
     MCPCapabilityName,
+    MCPClientCapabilities,
+    MCPElicitationRequest,
+    MCPElicitationResult,
     MCPGetPromptResult,
     MCPImplementationInfo,
     MCPPrompt,
@@ -15,11 +18,15 @@ import type {
     MCPResourceContents,
     MCPResourceTemplate,
     MCPServerCapabilities,
+    MCPSubscriptionFilter,
+    MCPTask,
     MCPTool, 
     MCPToolResult, 
     MCPTransport 
 } from './types.js';
 import {
+    JSONRPC_INTERNAL_ERROR,
+    JSONRPC_INVALID_PARAMS,
     JSONRPC_METHOD_NOT_FOUND,
     LEGACY_LATEST_PROTOCOL_VERSION,
     MCP_META_KEYS,
@@ -28,6 +35,8 @@ import {
     SUPPORTED_PROTOCOL_VERSIONS,
     isSupportedProtocolVersion
 } from './protocol.js';
+import { validateElicitationRequest, validateElicitationResult } from './elicitation.js';
+import type { MCPSubscriptionStreamHandle } from './http-transport.js';
 import { validateResourceContents } from './resource-content.js';
 import type { ExecutionContext } from '../agent/context.js';
 import type { SpendTracker } from '../spend/tracker.js';
@@ -256,6 +265,23 @@ export interface MCPClientOptions
      * server-initiated requests, and out-of-band transport errors. Without it they are rethrown asynchronously.
      */
     onError?    : ( error: Error ) => void
+    /** Explicitly enable or disable advertising the `tasks` client capability. */
+    tasks?      : boolean
+}
+
+export type MCPElicitationHandler = ( request: MCPElicitationRequest ) => Promise<MCPElicitationResult> | MCPElicitationResult;
+
+export interface MCPSubscriptionHandle
+{
+    subscriptionId : string
+    close()        : void
+}
+
+export interface MCPWaitForTaskOptions
+{
+    pollIntervalMs?  : number
+    onInputRequired? : ( request: MCPElicitationRequest, task: MCPTask ) => Promise<MCPElicitationResult> | MCPElicitationResult
+    signal?          : AbortSignal
 }
 
 const CLIENT_INFO: MCPImplementationInfo = { name : '@webergency-utils/ai', version : '0.1.0' };
@@ -296,7 +322,9 @@ export class MCPClient
     }>();
     readonly #maxPages        : number;
     readonly #onError?        : ( error: Error ) => void;
+    readonly #tasksOption?    : boolean;
     readonly #notificationHandlers = new Set<( notification: JSONRPCNotification ) => void>();
+    #elicitationHandler?      : MCPElicitationHandler;
     #requestIdCounter = 1;
     #closed = false;
     #strictCapabilities = true;
@@ -313,6 +341,7 @@ export class MCPClient
         this.#timeoutMs = options.timeoutMs ?? 60_000;
         this.#maxPages = options.maxPages ?? 100;
         this.#onError = options.onError;
+        this.#tasksOption = options.tasks;
 
         if( !Number.isInteger( this.#maxPages ) || this.#maxPages < 1 )
         {
@@ -365,6 +394,267 @@ export class MCPClient
         {
             this.#notificationHandlers.delete( handler );
         };
+    }
+
+    /** Registers a handler for server-initiated `elicitation/create` requests and advertises `elicitation` capability. */
+    public onElicitation( handler: MCPElicitationHandler ): () => void
+    {
+        this.#elicitationHandler = handler;
+
+        return () =>
+        {
+            if( this.#elicitationHandler === handler )
+            {
+                this.#elicitationHandler = undefined;
+            }
+        };
+    }
+
+    #clientCapabilities(): MCPClientCapabilities
+    {
+        const capabilities: MCPClientCapabilities = {};
+
+        if( this.#elicitationHandler )
+        {
+            capabilities.elicitation = { form : {}, url : {} };
+        }
+
+        if( this.#tasksOption === true || ( this.#tasksOption !== false && Boolean( this.#serverCapabilities?.tasks ) ) )
+        {
+            capabilities.tasks = {};
+        }
+
+        return capabilities;
+    }
+
+    /**
+     * Opens an event subscription via `subscriptions/listen`. Uses SSE POST streaming when the transport
+     * implements `openSubscriptionStream` (e.g. `StreamableHTTPTransport`), otherwise uses RPC + notification filtering.
+     */
+    public async listenSubscriptions(
+        filter: MCPSubscriptionFilter,
+        handler: ( notification: JSONRPCNotification ) => void,
+        options: MCPRequestOptions = {}
+    ): Promise<MCPSubscriptionHandle>
+    {
+        this.#assertConnected( 'subscriptions/listen' );
+
+        const streamTransport = this.#transport as MCPTransport & {
+            openSubscriptionStream? : (
+                request: JSONRPCRequest,
+                onNotification: ( notification: JSONRPCNotification ) => void,
+                signal?: AbortSignal
+            ) => Promise<MCPSubscriptionStreamHandle>
+        };
+
+        if( typeof streamTransport.openSubscriptionStream === 'function' )
+        {
+            const id = this.#requestIdCounter++;
+            const params = this.#withStatelessMeta( { ...filter } );
+            const req: JSONRPCRequest =
+                {
+                    jsonrpc : '2.0',
+                    id,
+                    method  : 'subscriptions/listen',
+                    params
+                };
+
+            const stream = await streamTransport.openSubscriptionStream( req, handler, options.signal );
+
+            return {
+                subscriptionId : stream.subscriptionId,
+                close          : () =>
+                {
+                    stream.close();
+                }
+            };
+        }
+
+        const res = await this.request( 'subscriptions/listen', { ...filter }, options );
+        const result = this.#unwrap( 'subscriptions/listen', res );
+        const subscriptionId = result.subscriptionId;
+
+        if( typeof subscriptionId !== 'string' || subscriptionId.length === 0 )
+        {
+            throw new AIError( 'MCP subscriptions/listen response is missing a string subscriptionId', 'MCP_PROTOCOL_ERROR', { result } );
+        }
+
+        const unsub = this.onNotification( ( notification ) =>
+        {
+            if( notification.params?.subscriptionId === subscriptionId )
+            {
+                handler( notification );
+            }
+        } );
+
+        let closed = false;
+
+        return {
+            subscriptionId,
+            close : () =>
+            {
+                if( closed ){return;}
+
+                closed = true;
+                unsub();
+
+                if( !this.#closed )
+                {
+                    void this.request( 'subscriptions/unsubscribe', { subscriptionId } ).catch( () => {} );
+                }
+            }
+        };
+    }
+
+    public async getTask( taskId: string, options?: MCPRequestOptions ): Promise<MCPTask>
+    {
+        this.#assertConnected( 'tasks/get' );
+
+        const res = await this.request( 'tasks/get', { taskId }, options );
+
+        return this.#unwrap( 'tasks/get', res ) as unknown as MCPTask;
+    }
+
+    public async getTaskResult( taskId: string, options?: MCPRequestOptions ): Promise<MCPToolResult>
+    {
+        this.#assertConnected( 'tasks/result' );
+
+        const res = await this.request( 'tasks/result', { taskId }, options );
+
+        return this.#unwrap( 'tasks/result', res ) as unknown as MCPToolResult;
+    }
+
+    public async updateTask(
+        taskId: string,
+        input: MCPElicitationResult | { elicitationId?: string, result: MCPElicitationResult },
+        options?: MCPRequestOptions
+    ): Promise<MCPTask>
+    {
+        this.#assertConnected( 'tasks/update' );
+
+        const params: Record<string, unknown> = 'result' in input
+            ? { taskId, elicitationId : input.elicitationId, result : input.result }
+            : { taskId, result : input };
+
+        const res = await this.request( 'tasks/update', params, options );
+
+        return this.#unwrap( 'tasks/update', res ) as unknown as MCPTask;
+    }
+
+    public async cancelTask( taskId: string, reason?: string, options?: MCPRequestOptions ): Promise<MCPTask>
+    {
+        this.#assertConnected( 'tasks/cancel' );
+
+        const params: Record<string, unknown> = reason !== undefined ? { taskId, reason } : { taskId };
+        const res = await this.request( 'tasks/cancel', params, options );
+
+        return this.#unwrap( 'tasks/cancel', res ) as unknown as MCPTask;
+    }
+
+    public async listTasks( options?: MCPRequestOptions ): Promise<MCPTask[]>
+    {
+        this.#assertConnected( 'tasks/list' );
+
+        const res = await this.request( 'tasks/list', {}, options );
+        const result = this.#unwrap( 'tasks/list', res );
+
+        if( !Array.isArray( result.tasks ) )
+        {
+            throw new AIError( 'MCP tasks/list result is missing a tasks array', 'MCP_PROTOCOL_ERROR' );
+        }
+
+        return result.tasks as MCPTask[];
+    }
+
+    /**
+     * Polls a running task until it reaches a terminal state. Automatically fulfills `input_required`
+     * prompts via `options.onInputRequired` or the client's registered `onElicitation` handler.
+     */
+    public async waitForTask( taskId: string, options: MCPWaitForTaskOptions = {} ): Promise<MCPToolResult>
+    {
+        this.#assertConnected( 'tasks/get' );
+
+        while( true )
+        {
+            if( options.signal?.aborted )
+            {
+                throw new AIError( `Task '${taskId}' polling aborted`, 'MCP_REQUEST_ABORTED', { taskId } );
+            }
+
+            const task = await this.getTask( taskId, { signal : options.signal } );
+
+            if( task.status === 'completed' )
+            {
+                return await this.getTaskResult( taskId, { signal : options.signal } );
+            }
+
+            if( task.status === 'failed' )
+            {
+                throw new AIError( task.error?.message ?? `MCP task '${taskId}' failed`, 'MCP_TASK_FAILED', { taskId, error : task.error } );
+            }
+
+            if( task.status === 'cancelled' )
+            {
+                throw new AIError( task.message ?? `MCP task '${taskId}' was cancelled`, 'MCP_TASK_CANCELLED', { taskId } );
+            }
+
+            if( task.status === 'input_required' && task.inputRequests && task.inputRequests.length > 0 )
+            {
+                for( const rawReq of task.inputRequests )
+                {
+                    const validatedReq = validateElicitationRequest( rawReq );
+                    let answer: MCPElicitationResult;
+
+                    if( options.onInputRequired )
+                    {
+                        answer = await options.onInputRequired( validatedReq, task );
+                    }
+                    else if( this.#elicitationHandler )
+                    {
+                        answer = await this.#elicitationHandler( validatedReq );
+                    }
+                    else
+                    {
+                        throw new AIError(
+                            `MCP task '${taskId}' requires input but no onInputRequired or onElicitation handler is registered`,
+                            'MCP_ELICITATION_REQUIRED',
+                            { taskId }
+                        );
+                    }
+
+                    const validatedAnswer = validateElicitationResult( answer );
+
+                    await this.updateTask(
+                        taskId,
+                        validatedReq.elicitationId
+                            ? { elicitationId : validatedReq.elicitationId, result : validatedAnswer }
+                            : validatedAnswer,
+                        { signal : options.signal }
+                    );
+                }
+
+                continue;
+            }
+
+            const delay = options.pollIntervalMs ?? task.pollIntervalMs ?? 25;
+
+            await new Promise<void>( ( resolve, reject ) =>
+            {
+                const onAbort = (): void =>
+                {
+                    clearTimeout( timer );
+                    reject( new AIError( `Task '${taskId}' polling aborted`, 'MCP_REQUEST_ABORTED', { taskId } ) );
+                };
+
+                const timer = setTimeout( () =>
+                {
+                    options.signal?.removeEventListener( 'abort', onAbort );
+                    resolve();
+                }, delay );
+
+                options.signal?.addEventListener( 'abort', onAbort, { once : true } );
+            } );
+        }
     }
 
     public async connect( options: MCPConnectOptions = {} ): Promise<void>
@@ -486,7 +776,7 @@ export class MCPClient
         const res = await this.request( 'initialize', 
             {
                 protocolVersion : LEGACY_LATEST_PROTOCOL_VERSION,
-                capabilities    : {},
+                capabilities    : this.#clientCapabilities(),
                 clientInfo      : CLIENT_INFO
             } );
 
@@ -724,21 +1014,27 @@ export class MCPClient
                 arguments : args
             };
 
+        const meta: Record<string, unknown> = {};
+
         if( mcpSpan )
         {
-            reqPayload._meta = 
-                {
-                    traceId      : mcpSpan.traceId,
-                    parentSpanId : mcpSpan.id
-                };
+            meta.traceId = mcpSpan.traceId;
+            meta.parentSpanId = mcpSpan.id;
         }
         else if( parentSpan )
         {
-            reqPayload._meta = 
-                {
-                    traceId      : parentSpan.traceId,
-                    parentSpanId : parentSpan.id
-                };
+            meta.traceId = parentSpan.traceId;
+            meta.parentSpanId = parentSpan.id;
+        }
+
+        if( !this.#stateless && this.#tasksOption !== false && this.#serverCapabilities?.tasks )
+        {
+            meta[MCP_META_KEYS.CLIENT_CAPABILITIES] = this.#clientCapabilities();
+        }
+
+        if( Object.keys( meta ).length > 0 )
+        {
+            reqPayload._meta = meta;
         }
 
         let res: JSONRPCResponse;
@@ -852,6 +1148,29 @@ export class MCPClient
         await this.#transport.close();
     }
 
+    #withStatelessMeta( params?: Record<string, unknown> ): Record<string, unknown> | undefined
+    {
+        if( !this.#stateless )
+        {
+            return params;
+        }
+
+        const existingMeta = ( params?._meta && typeof params._meta === 'object' && !Array.isArray( params._meta ) )
+            ? params._meta as Record<string, unknown>
+            : {};
+
+        return {
+            ...( params ?? {} ),
+            _meta :
+            {
+                ...existingMeta,
+                [MCP_META_KEYS.PROTOCOL_VERSION]    : STATELESS_PROTOCOL_VERSION,
+                [MCP_META_KEYS.CLIENT_INFO]         : CLIENT_INFO,
+                [MCP_META_KEYS.CLIENT_CAPABILITIES] : this.#clientCapabilities()
+            }
+        };
+    }
+
     private async request( 
         method: string, 
         params?: Record<string, unknown>,
@@ -863,26 +1182,7 @@ export class MCPClient
             throw new AIError( 'MCP client closed', 'MCP_CLIENT_CLOSED' );
         }
 
-        let requestParams = params;
-
-        if( this.#stateless && method !== 'server/discover' )
-        {
-            const existingMeta = ( params?._meta && typeof params._meta === 'object' && !Array.isArray( params._meta ) )
-                ? params._meta as Record<string, unknown>
-                : {};
-
-            requestParams =
-                {
-                    ...( params ?? {} ),
-                    _meta :
-                    {
-                        ...existingMeta,
-                        [MCP_META_KEYS.PROTOCOL_VERSION]    : STATELESS_PROTOCOL_VERSION,
-                        [MCP_META_KEYS.CLIENT_INFO]         : CLIENT_INFO,
-                        [MCP_META_KEYS.CLIENT_CAPABILITIES] : {}
-                    }
-                };
-        }
+        const requestParams = method !== 'server/discover' ? this.#withStatelessMeta( params ) : params;
 
         const id = this.#requestIdCounter++;
         const req: JSONRPCRequest = 
@@ -1040,6 +1340,16 @@ export class MCPClient
             return;
         }
 
+        if( req.method === 'elicitation/create' && this.#elicitationHandler )
+        {
+            void this.#handleElicitationRequest( req ).catch( ( err: unknown ) =>
+            {
+                this.#reportError( err );
+            } );
+
+            return;
+        }
+
         const response: JSONRPCResponse = req.method === 'ping'
             ? { jsonrpc : '2.0', id : req.id, result : {} }
             : {
@@ -1052,6 +1362,46 @@ export class MCPClient
         {
             this.#reportError( err );
         } );
+    }
+
+    async #handleElicitationRequest( req: JSONRPCRequest ): Promise<void>
+    {
+        let validatedReq: MCPElicitationRequest;
+
+        try
+        {
+            validatedReq = validateElicitationRequest( req.params );
+        }
+        catch( err: unknown )
+        {
+            await this.#transport.send( {
+                jsonrpc : '2.0',
+                id      : req.id,
+                error   : { code : JSONRPC_INVALID_PARAMS, message : err instanceof Error ? err.message : String( err ) }
+            } );
+
+            return;
+        }
+
+        try
+        {
+            const rawResult = await this.#elicitationHandler!( validatedReq );
+            const result = validateElicitationResult( rawResult );
+
+            await this.#transport.send( {
+                jsonrpc : '2.0',
+                id      : req.id,
+                result
+            } );
+        }
+        catch( err: unknown )
+        {
+            await this.#transport.send( {
+                jsonrpc : '2.0',
+                id      : req.id,
+                error   : { code : JSONRPC_INTERNAL_ERROR, message : err instanceof Error ? err.message : String( err ) }
+            } );
+        }
     }
 
     #dispatchNotification( notification: JSONRPCNotification ): void

@@ -7,3 +7,6 @@ export * from './connect.js';
 export * from './server.js';
 export * from './http-handler.js';
 export * from './tools.js';
+export * from './subscriptions.js';
+export * from './elicitation.js';
+export * from './tasks.js';

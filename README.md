@@ -444,6 +444,25 @@ const gatewaySpend = calculateSpend( 'openai/gpt-5', {
 console.log( gatewaySpend.totalCost, gatewaySpend.costSource ); // 0.0042, 'provider'
 ```
 
+#### FinOps Cache-Efficiency Analyzer
+
+Analyze prompt cache hit rates, break-even reuse ratios, 1h TTL mismatches, pricing-cliff crossings, and Gemini 4 implicit cache-write surcharges directly from a `SpendTracker` (or any array of `SpendDetails`):
+
+<!-- check -->
+```typescript
+import { SpendTracker, formatCacheEfficiencyReport } from '@webergency-utils/ai';
+
+const tracker = new SpendTracker();
+tracker.record(
+    'gemini-4-carbon',
+    { promptTokens : 20_000, completionTokens : 500, totalTokens : 20_500 },
+    { provider : 'gemini', now : new Date( '2027-02-01T00:00:00Z' ) }
+);
+
+const report = tracker.analyzeCacheEfficiency( { now : new Date( '2027-02-01T00:00:00Z' ) } );
+console.log( formatCacheEfficiencyReport( report ) );
+```
+
 #### Dynamic Pricing Sync & Local Registry
 
 Keep model pricing continuously up-to-date with event-driven notifications and automatic periodic synchronization:
@@ -950,6 +969,167 @@ const metered = createMeteredModel( model, { tracker, context } );
 #### Manual check against a local collector
 
 Run `docker run --rm -p 4318:4318 -p 16686:16686 -e COLLECTOR_OTLP_ENABLED=true jaegertracing/all-in-one` and point the exporter at the default endpoint; runs appear in Jaeger at `http://localhost:16686`. This is a manual smoke test; automated tests use an injected `fetch`.
+
+### Stateful APIs (`responses` & `interactions`)
+
+Set `api : 'responses'` on OpenAI or `api : 'interactions'` on Gemini in `createModel()` to dispatch to `OpenAIResponsesAdapter` or `GeminiInteractionsAdapter` (or construct them directly via `createOpenAIResponsesModel` / `createGeminiInteractionsModel`). Both support `previousResponseId` continuation, `background` execution, `responseId` capture on responses/chunks, deferred tool loading (`ToolDefinition.deferLoading` / `ModelRequest.deferToolLoading`), and `retrieve()` / `cancel()` helpers:
+
+<!-- check -->
+```typescript
+import { createModel, createOpenAIResponsesModel, createGeminiInteractionsModel } from '@webergency-utils/ai';
+
+const openaiResponses = createModel( { provider : 'openai', model : 'gpt-5', api : 'responses' } );
+const first = await openaiResponses.generate( { messages : [ { role : 'user', content : 'Draft a launch checklist.' } ] } );
+const followUp = await openaiResponses.generate( {
+    previousResponseId : first.responseId,
+    messages           : [ { role : 'user', content : 'Condense it to 5 bullets.' } ]
+} );
+
+const directResponses = createOpenAIResponsesModel( { provider : 'openai', model : 'gpt-5' } );
+const directInteractions = createGeminiInteractionsModel( { provider : 'gemini', model : 'gemini-4-carbon' } );
+
+console.log( followUp.responseId, typeof directResponses.retrieve, typeof directInteractions.cancel );
+```
+
+### Routing, Failover & Circuit Breakers
+
+`RouterModel` (`createRoutedModel`) and `createFallbackModel` distribute requests across targets with per-target `CircuitBreaker` state (`closed` / `open` / `half_open`), cache-preserving sticky routing (`stickyKey` / `stickyTtlMs`, defaulting to `promptCacheKey` / `promptCache.key`), and optional `decisionRouter` classification via any `DecisionModel`. Failover triggers only on retryable provider errors (`429`, `5xx`, timeouts) and never fails over after a stream has started yielding output:
+
+<!-- check -->
+```typescript
+import { createModel, createFallbackModel, createRoutedModel, CircuitBreaker } from '@webergency-utils/ai';
+
+const primary = createModel( { provider : 'openai', model : 'gpt-5' } );
+const backup = createModel( { provider : 'anthropic', model : 'claude-sonnet-4-5' } );
+
+const fallback = createFallbackModel( [ primary, backup ], {
+    circuitBreaker : { failureThreshold : 3, resetTimeoutMs : 30_000 }
+} );
+
+const routed = createRoutedModel( {
+    targets : [
+        { id : 'primary', model : primary, weight : 3 },
+        { id : 'backup', model : backup, weight : 1 }
+    ],
+    stickyTtlMs : 300_000
+} );
+
+const breaker = new CircuitBreaker( { failureThreshold : 2, resetTimeoutMs : 15_000 } );
+console.log( fallback.provider, routed.model, breaker.state );
+```
+
+### Context Compaction, Subagents & Handoffs
+
+- **Context compaction (`CacheAwareCompactor` / `createCacheAwareCompactor`)**: passed via `new Agent( { compactor } )`. Preserves cached prefix messages and recent turns, triggers before provider pricing cliffs (`PRICING_CLIFF_TOKENS` / `resolvePricingCliff`), optionally summarizes dropped turns, and emits an `agent:compact` event on `runStream()`.
+- **Subagents & handoffs**: `agent.asTool( options )` (or `createSubagentTool( agent, options )`) wraps a specialist agent as a typed `Tool` with optional `maxBudgetUSD`, input/result mappers, and event forwarding. `createHandoffTool( target, options )` transfers execution to another agent with optional bounded conversation history.
+
+<!-- check -->
+```typescript
+import { Agent, CacheAwareCompactor, createHandoffTool, createModel } from '@webergency-utils/ai';
+
+const model = createModel( { provider : 'openai', model : 'gpt-4o-mini' } );
+const specialist = new Agent( { model, instructions : 'You solve billing questions.' } );
+const compactor = new CacheAwareCompactor( { preservePrefixCount : 1, preserveRecentCount : 6 } );
+
+const router = new Agent( {
+    model,
+    instructions : 'Route requests to specialists.',
+    compactor,
+    tools        : [
+        specialist.asTool( { name : 'ask_billing', description : 'Ask the billing specialist.' } ),
+        createHandoffTool( specialist, { name : 'handoff_billing', description : 'Transfer chat to billing.', passHistory : true } )
+    ]
+} );
+
+console.log( router );
+```
+
+### MCP `2026-07-28` Subscriptions, Elicitation & Tasks
+
+In addition to stateless `server/discover`, `MCPClient` and `MCPServer` support:
+
+- **Subscriptions**: `server.subscribe( filter, emit )`, `server.notifyResourceUpdated( uri )`, `server.notifyListChanged( kind )`, and `client.listenSubscriptions( filter, handler )` (`SubscriptionManager` / `parseSubscriptionFilter`).
+- **Elicitation**: `client.onElicitation( handler )` advertises `elicitation: { form: {}, url: {} }`; helpers `createElicitationRequest`, `validateElicitationRequest`, and `validateElicitationResult` validate form schemas and safe URLs.
+- **Tasks**: `server.registerTaskTool( tool, handler, options )` (`MCPTaskManager`) for long-running/input-required tools, with `client.getTask()`, `client.getTaskResult()`, `client.updateTask()`, `client.cancelTask()`, and `client.listTasks()`.
+
+### Subpath Packages
+
+All modules are re-exported from `@webergency-utils/ai` and also available as tree-shakeable ESM subpaths:
+
+#### Batch Inference (`@webergency-utils/ai/batch`)
+
+Asynchronous batch adapters for OpenAI, Anthropic, and Gemini (`createBatchModel`), implementing `submit()`, `status()`, `cancel()`, `wait()`, and async-iterable `results()`. Wrap with `MeteredBatchModel` (`createMeteredBatchModel`) to record spend with the `batch` service tier:
+
+<!-- check -->
+```typescript
+import { createBatchModel, MeteredBatchModel } from '@webergency-utils/ai/batch';
+import { SpendTracker } from '@webergency-utils/ai/spend';
+
+const tracker = new SpendTracker( { maxBudgetUSD : 25 } );
+const batch = new MeteredBatchModel(
+    createBatchModel( { provider : 'openai', model : 'gpt-4o-mini' } ),
+    { tracker }
+);
+
+console.log( batch.provider, batch.model );
+```
+
+#### Testing & Evaluation (`@webergency-utils/ai/testing`)
+
+Deterministic `MockLanguageModel` (`createMockModel`), secret-scrubbing record/replay `RecordedLanguageModel` (`createRecordedModel`), and `runEval()` with built-in scorers (`exactMatchScorer`, `containsScorer`, `schemaScorer`, `decisionScorer`) and threshold assertions:
+
+<!-- check -->
+```typescript
+import { createMockModel, createRecordedModel, runEval, exactMatchScorer, containsScorer } from '@webergency-utils/ai/testing';
+
+const mock = createMockModel( {
+    responses : [ { role : 'assistant', content : 'Paris', finishReason : 'stop', raw : {}, usage : { promptTokens : 4, completionTokens : 1, totalTokens : 5 } } ]
+} );
+const replayed = createRecordedModel( { mode : 'replay', tape : [] } );
+
+async function evaluateCapital()
+{
+    return runEval( {
+        cases      : [ { id : 'fr', input : 'Capital of France?', expected : 'Paris' } ],
+        target     : mock,
+        scorers    : [ exactMatchScorer(), containsScorer() ],
+        assertions : { minPassRate : 1 }
+    } );
+}
+
+console.log( typeof evaluateCapital, replayed.model );
+```
+
+#### Media Generation (`@webergency-utils/ai/media`)
+
+Native `fetch` image generation (`createImageModel`) and text-to-speech (`createSpeechModel`) adapters for OpenAI and Gemini with zero extra dependencies:
+
+<!-- check -->
+```typescript
+import { createImageModel, createSpeechModel } from '@webergency-utils/ai/media';
+
+const images = createImageModel( { provider : 'openai', model : 'gpt-image-1' } );
+const speech = createSpeechModel( { provider : 'gemini', model : 'gemini-2.5-flash-preview-tts' } );
+
+console.log( images.provider, speech.provider );
+```
+
+#### Realtime Sessions (`@webergency-utils/ai/realtime`)
+
+Bidirectional WebSocket sessions (`createRealtimeSession`) for OpenAI Realtime (`OpenAIRealtimeSession`) and Gemini Live (`GeminiLiveSession`) using the runtime's `WebSocket` or an injected portable `WebSocketLike` factory:
+
+<!-- check -->
+```typescript
+import { createRealtimeSession } from '@webergency-utils/ai/realtime';
+
+const session = createRealtimeSession( {
+    provider   : 'openai',
+    model      : 'gpt-4o-realtime-preview',
+    modalities : [ 'text', 'audio' ]
+} );
+
+console.log( session.provider, session.model );
+```
 
 ## Contributing & Release Checks
 

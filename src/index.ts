@@ -11,3 +11,7 @@ export * from './mcp/index.js';
 export * from './agent/index.js';
 export * from './workflow/index.js';
 export * from './trace/index.js';
+export * from './batch/index.js';
+export * from './testing/index.js';
+export * from './media/index.js';
+export * from './realtime/index.js';

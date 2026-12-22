@@ -3,14 +3,17 @@ import type { ExecutionContext } from '../agent/context.js';
 import { formatBearerChallenge } from './auth.js';
 import { 
     JSONRPC_INTERNAL_ERROR, 
+    JSONRPC_INVALID_PARAMS,
     JSONRPC_INVALID_REQUEST, 
     JSONRPC_PARSE_ERROR,
     MCP_META_KEYS,
+    MCP_SERVER_NOT_INITIALIZED,
     isStatelessProtocolVersion,
     isSupportedProtocolVersion 
 } from './protocol.js';
 import type { MCPServer, MCPServerConnection } from './server.js';
-import type { JSONRPCMessage, JSONRPCResponse } from './types.js';
+import { parseSubscriptionFilter } from './subscriptions.js';
+import type { JSONRPCMessage, JSONRPCRequest, JSONRPCResponse } from './types.js';
 
 /** Outcome of `authenticate`. Anything that is not `{ ok: true }` is treated as a denial (fail closed). */
 export type MCPHttpAuthResult =
@@ -307,6 +310,119 @@ export function createMCPHttpHandler( server: MCPServer, options: MCPHttpHandler
                 session.lastSeen = Date.now();
                 connection = session.connection;
             }
+        }
+
+        const accept = ( req.headers.get( 'accept' ) ?? '' ).toLowerCase();
+        const single = !batched && messages.length === 1 ? messages[0] : undefined;
+
+        if(
+            single &&
+            'method' in single &&
+            single.method === 'subscriptions/listen' &&
+            'id' in single &&
+            single.id !== undefined &&
+            accept.includes( 'text/event-stream' )
+        )
+        {
+            if( connection && !connection.initialized && !isStateless )
+            {
+                return new Response(
+                    JSON.stringify( {
+                        jsonrpc : '2.0',
+                        id      : single.id,
+                        error   : { code : MCP_SERVER_NOT_INITIALIZED, message : "Received 'subscriptions/listen' before initialize" }
+                    } ),
+                    { status : 200, headers : { 'content-type' : 'application/json' } }
+                );
+            }
+
+            const subReq = single as JSONRPCRequest;
+            const parsedFilter = parseSubscriptionFilter( subReq.params );
+
+            if( !parsedFilter.ok )
+            {
+                return new Response(
+                    JSON.stringify( {
+                        jsonrpc : '2.0',
+                        id      : subReq.id,
+                        error   : { code : JSONRPC_INVALID_PARAMS, message : parsedFilter.message }
+                    } ),
+                    { status : 200, headers : { 'content-type' : 'application/json' } }
+                );
+            }
+
+            const encoder = new TextEncoder();
+            let cleanup = (): void => {};
+
+            const stream = new ReadableStream<Uint8Array>( {
+                start : ( controller ) =>
+                {
+                    let closed = false;
+                    let unsubscribe = (): void => {};
+
+                    cleanup = (): void =>
+                    {
+                        if( closed ){return;}
+
+                        closed = true;
+                        unsubscribe();
+                        req.signal.removeEventListener( 'abort', cleanup );
+
+                        try
+                        {
+                            controller.close();
+                        }
+                        catch
+                        {
+                            // Stream already closed or cancelled.
+                        }
+                    };
+
+                    const sendEvent = ( payload: JSONRPCMessage ): void =>
+                    {
+                        if( closed ){return;}
+
+                        try
+                        {
+                            controller.enqueue( encoder.encode( `event: message\ndata: ${JSON.stringify( payload )}\n\n` ) );
+                        }
+                        catch
+                        {
+                            cleanup();
+                        }
+                    };
+
+                    const sub = server.subscribe( parsedFilter.filter, sendEvent );
+                    unsubscribe = sub.unsubscribe;
+
+                    sendEvent( {
+                        jsonrpc : '2.0',
+                        id      : subReq.id,
+                        result  : { subscriptionId : sub.subscriptionId }
+                    } );
+
+                    if( req.signal.aborted )
+                    {
+                        cleanup();
+                    }
+                    else
+                    {
+                        req.signal.addEventListener( 'abort', cleanup, { once : true } );
+                    }
+                },
+                cancel : () =>
+                {
+                    cleanup();
+                }
+            } );
+
+            return new Response( stream, {
+                status  : 200,
+                headers : {
+                    'content-type'  : 'text/event-stream',
+                    'cache-control' : 'no-cache'
+                }
+            } );
         }
 
         const responses = ( await Promise.all( messages.map( ( m ) => {return server.handleMessage( m, context, connection );} ) ) )

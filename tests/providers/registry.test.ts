@@ -1,8 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ModelRegistry, DecisionRegistry, createModel } from '../../src/providers/registry.js';
+import { ModelRegistry, EmbeddingRegistry, DecisionRegistry, createModel } from '../../src/providers/registry.js';
 import { OpenAIProviderAdapter } from '../../src/providers/openai.js';
+import { OpenAIResponsesAdapter } from '../../src/providers/openai-responses.js';
 import { AnthropicProviderAdapter } from '../../src/providers/anthropic.js';
 import { GeminiProviderAdapter } from '../../src/providers/gemini.js';
+import { GeminiInteractionsAdapter } from '../../src/providers/gemini-interactions.js';
 import { GeminiDecisionAdapter } from '../../src/providers/gemini-decision.js';
 import { LanguageModelDecisionAdapter } from '../../src/providers/language-model-decision.js';
 import { GroqProviderAdapter } from '../../src/providers/groq.js';
@@ -135,6 +137,36 @@ describe( 'ModelRegistry', () =>
         const model = createModel( { provider : 'openai', model : 'gpt-4o' } );
         expect( model ).toBeInstanceOf( OpenAIProviderAdapter );
     } );
+
+    it( 'dispatches openai api: responses to OpenAIResponsesAdapter', () => 
+    {
+        const registry = new ModelRegistry();
+
+        const responses = registry.create( { provider : 'openai', model : 'gpt-5', api : 'responses' } );
+        const chatDefault = registry.create( { provider : 'openai', model : 'gpt-5' } );
+        const chatExplicit = registry.create( { provider : 'openai', model : 'gpt-5', api : 'chat' } );
+
+        expect( responses ).toBeInstanceOf( OpenAIResponsesAdapter );
+        expect( chatDefault ).toBeInstanceOf( OpenAIProviderAdapter );
+        expect( chatExplicit ).toBeInstanceOf( OpenAIProviderAdapter );
+        expect( responses ).not.toBe( chatDefault );
+        expect( responses ).not.toBe( chatExplicit );
+    } );
+
+    it( 'dispatches gemini api: interactions to GeminiInteractionsAdapter', () => 
+    {
+        const registry = new ModelRegistry();
+
+        const interactions = registry.create( { provider : 'gemini', model : 'gemini-4-carbon', api : 'interactions' } );
+        const chatDefault = registry.create( { provider : 'gemini', model : 'gemini-4-carbon' } );
+        const chatExplicit = registry.create( { provider : 'gemini', model : 'gemini-4-carbon', api : 'chat' } );
+
+        expect( interactions ).toBeInstanceOf( GeminiInteractionsAdapter );
+        expect( chatDefault ).toBeInstanceOf( GeminiProviderAdapter );
+        expect( chatExplicit ).toBeInstanceOf( GeminiProviderAdapter );
+        expect( interactions ).not.toBe( chatDefault );
+        expect( interactions ).not.toBe( chatExplicit );
+    } );
 } );
 
 describe( 'DecisionRegistry Gemini routing', () => 
@@ -163,5 +195,28 @@ describe( 'DecisionRegistry Gemini routing', () =>
         const chat = registry.create( { provider : 'gemini', model : 'gemini-3.8-flash' } );
 
         expect( chat ).toBeInstanceOf( LanguageModelDecisionAdapter );
+    } );
+
+    it( 'distinguishes nested config options and ignores key order in registries', () => 
+    {
+        const modelReg = new ModelRegistry();
+        const m1 = modelReg.create( { provider : 'openai', model : 'gpt-5', vendorOptions : { a : 1, b : { x : true, y : 2 } } } );
+        const m2 = modelReg.create( { provider : 'openai', model : 'gpt-5', vendorOptions : { b : { y : 2, x : true }, a : 1 } } );
+        const m3 = modelReg.create( { provider : 'openai', model : 'gpt-5', vendorOptions : { a : 1, b : { x : false, y : 2 } } } );
+
+        expect( m1 ).toBe( m2 );
+        expect( m1 ).not.toBe( m3 );
+
+        const embReg = new EmbeddingRegistry();
+        const e1 = embReg.create( { provider : 'openai', model : 'text-embedding-3-small', vendorOptions : { dims : 256 } } );
+        const e2 = embReg.create( { provider : 'openai', model : 'text-embedding-3-small', vendorOptions : { dims : 512 } } );
+
+        expect( e1 ).not.toBe( e2 );
+
+        const decReg = new DecisionRegistry();
+        const d1 = decReg.create( { provider : 'gemini', model : 'gemini-decision-1', vendorOptions : { flag : true } } );
+        const d2 = decReg.create( { provider : 'gemini', model : 'gemini-decision-1', vendorOptions : { flag : false } } );
+
+        expect( d1 ).not.toBe( d2 );
     } );
 } );

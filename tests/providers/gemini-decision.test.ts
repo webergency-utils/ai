@@ -23,13 +23,13 @@ describe( 'GeminiDecisionAdapter', () =>
         vi.restoreAllMocks();
     } );
 
-    it( 'posts to :decide with x-goog-api-key and parses yesNo, choice, and score answers with usageMetadata', async () => 
+    it( 'posts to /v1beta/decisions with model, noul/choice/score criteria, and parses official usage', async () => 
     {
         const mockData = 
             {
                 modelVersion : 'gemini-decision-1-001',
                 answers      : {
-                    urgent   : { type : 'yesNo', probability : 0.85 },
+                    urgent   : { type : 'noul', noul : 0.85, confidence : 0.85 },
                     category : {
                         type          : 'choice',
                         choice        : 'billing',
@@ -43,9 +43,12 @@ describe( 'GeminiDecisionAdapter', () =>
                         probabilities : { '0' : 0.05, '1' : 0.2, '2' : 0.75 }
                     }
                 },
-                usageMetadata : {
-                    promptTokenCount : 42,
-                    totalTokenCount  : 42
+                usage : {
+                    total_input_tokens   : 42,
+                    total_output_tokens  : 8,
+                    total_cached_tokens  : 10,
+                    total_thought_tokens : 4,
+                    total_tokens         : 50
                 }
             };
 
@@ -60,16 +63,20 @@ describe( 'GeminiDecisionAdapter', () =>
         expect( adapter ).toBeInstanceOf( GeminiDecisionAdapter );
 
         const res = await adapter.decide( {
-            input     : 'My invoice was charged twice!',
+            input     : { message : 'My invoice was charged twice!' },
             questions : {
-                urgent   : question.yesNo( { instructions : 'Is this urgent?' } ),
+                urgent : question.yesNo( {
+                    instructions : 'Is this urgent?',
+                    yes          : 'Double charge or outage',
+                    no           : 'General inquiry'
+                } ),
                 category : question.choice( { billing : 'Payment issue', technical : 'Bug' }, { instructions : 'Route ticket' } ),
-                severity : question.score( [ 'low', 'medium', 'high' ], { instructions : 'Severity' } )
+                severity : question.score( [ 'low', 'medium', null ], { instructions : { rubric : 'Severity' } } )
             }
         } );
 
         expect( vi.mocked( fetch ) ).toHaveBeenCalledWith(
-            'https://generativelanguage.googleapis.com/v1beta/models/gemini-decision-1:decide',
+            'https://generativelanguage.googleapis.com/v1beta/decisions',
             expect.objectContaining( {
                 method  : 'POST',
                 headers : expect.objectContaining( {
@@ -79,14 +86,46 @@ describe( 'GeminiDecisionAdapter', () =>
             } )
         );
 
+        const body = JSON.parse( ( vi.mocked( fetch ).mock.calls[0][1] as RequestInit ).body as string );
+
+        expect( body.model ).toBe( 'gemini-decision-1' );
+        expect( body.input ).toBe( '{"message":"My invoice was charged twice!"}' );
+        expect( body.questions ).toEqual( {
+            urgent : {
+                type         : 'noul',
+                instructions : 'Is this urgent?',
+                criteria     : {
+                    true_description  : 'Double charge or outage',
+                    false_description : 'General inquiry'
+                }
+            },
+            category : {
+                type         : 'choice',
+                instructions : 'Route ticket',
+                criteria     : {
+                    billing   : 'Payment issue',
+                    technical : 'Bug'
+                }
+            },
+            severity : {
+                type         : 'score',
+                instructions : '{"rubric":"Severity"}',
+                criteria     : [ 'low', 'medium', '' ]
+            }
+        } );
+
         expect( res.calibrated ).toBe( true );
         expect( res.model ).toBe( 'gemini-decision-1-001' );
         expect( res.usageMissing ).toBeUndefined();
         expect( res.usage ).toEqual( {
-            promptTokens     : 42,
-            completionTokens : 0,
-            totalTokens      : 42,
-            raw              : mockData.usageMetadata
+            promptTokens                      : 42,
+            completionTokens                  : 8,
+            totalTokens                       : 50,
+            reasoningTokens                   : 4,
+            cachedPromptReadTokens            : 10,
+            promptTokensInclusiveOfCacheRead  : true,
+            promptTokensInclusiveOfCacheWrite : true,
+            raw                               : mockData.usage
         } );
         expect( res.answers.urgent ).toEqual( { type : 'yesNo', value : 0.85, probability : 0.85 } );
         expect( res.answers.category ).toEqual( {
@@ -103,11 +142,19 @@ describe( 'GeminiDecisionAdapter', () =>
         } );
     } );
 
-    it( 'flags usageMissing when usageMetadata is absent and maps HTTP 413 to InputLimitError', async () => 
+    it( 'supports legacy usageMetadata fallback, prompt_feedback.block_reason, usageMissing, and HTTP 413 InputLimitError', async () => 
     {
         vi.mocked( fetch )
             .mockResolvedValueOnce( jsonResponse( {
-                answers : { ok : { type : 'yesNo', probability : 0.2 } }
+                answers : { ok : { type : 'noul', noul : 0.2 } }
+            } ) )
+            .mockResolvedValueOnce( jsonResponse( {
+                answers       : { ok : { type : 'yesNo', probability : 0.7 } },
+                usageMetadata : { promptTokenCount : 12, totalTokenCount : 12 }
+            } ) )
+            .mockResolvedValueOnce( jsonResponse( {
+                answers         : {},
+                prompt_feedback : { block_reason : 'SAFETY' }
             } ) )
             .mockResolvedValueOnce( jsonResponse( { error : { message : 'too big' } }, { status : 413 } ) );
 
@@ -119,6 +166,24 @@ describe( 'GeminiDecisionAdapter', () =>
 
         expect( res.usageMissing ).toBe( true );
         expect( res.usage ).toBeUndefined();
+
+        const legacy = await adapter.decide( {
+            input     : 'text',
+            questions : { ok : question.yesNo() }
+        } );
+
+        expect( legacy.usage ).toEqual( {
+            promptTokens     : 12,
+            completionTokens : 0,
+            totalTokens      : 12,
+            raw              : { promptTokenCount : 12, totalTokenCount : 12 }
+        } );
+        expect( legacy.answers.ok.probability ).toBe( 0.7 );
+
+        await expect( adapter.decide( {
+            input     : 'blocked text',
+            questions : { ok : question.yesNo() }
+        } ) ).rejects.toThrow( 'Decision request blocked: SAFETY' );
 
         await expect( adapter.decide( {
             input     : 'text',

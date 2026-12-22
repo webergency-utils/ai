@@ -3,9 +3,9 @@ import { AIError } from '../core/error.js';
 import { toJsonSchema } from '../core/schema.js';
 import type { 
     JSONRPCMessage, 
+    JSONRPCNotification,
     JSONRPCRequest, 
     JSONRPCResponse, 
-    MCPContentItem,
     MCPGetPromptResult,
     MCPPrompt,
     MCPPromptMessage,
@@ -13,11 +13,14 @@ import type {
     MCPResourceContents,
     MCPResourceTemplate,
     MCPServerCapabilities,
+    MCPSubscriptionFilter,
     MCPTool, 
     MCPTransport 
 } from './types.js';
 import { compileUriTemplate, type CompiledUriTemplate } from './uri-template.js';
 import { validateResourceContents } from './resource-content.js';
+import { SubscriptionManager, parseSubscriptionFilter, type SubscriptionEmitter } from './subscriptions.js';
+import { MCPTaskManager, formatToolResult, type MCPTaskController, type MCPTaskHandler, type MCPTaskToolOptions } from './tasks.js';
 import { 
     JSONRPC_INTERNAL_ERROR,
     JSONRPC_INVALID_PARAMS, 
@@ -55,10 +58,12 @@ export type PromptHandler = ( args: Record<string, string>, context?: ExecutionC
 
 export interface MCPServerOptions
 {
-    name?     : string
-    version?  : string
+    name?          : string
+    version?       : string
     /** Spend tracker for tool handlers when no per-call context is supplied (R30). */
-    tracker?  : SpendTracker
+    tracker?       : SpendTracker
+    /** Advertise the `subscriptions` capability immediately on `initialize` / `server/discover`. */
+    subscriptions? : boolean
 }
 
 /**
@@ -67,8 +72,11 @@ export interface MCPServerOptions
  */
 export interface MCPServerConnection
 {
-    initialized      : boolean
-    protocolVersion? : string
+    initialized         : boolean
+    protocolVersion?    : string
+    clientCapabilities? : Record<string, unknown>
+    emit?               : SubscriptionEmitter
+    trackSubscription?  : ( subscriptionId: string ) => void
 }
 
 export class MCPServer
@@ -76,21 +84,64 @@ export class MCPServer
     readonly #name: string;
     readonly #version: string;
     readonly #tracker?: SpendTracker;
+    readonly #subscriptionsEnabled: boolean;
     readonly #tools = new Map<string, { definition: ToolDefinition, handler: ToolHandler }>();
     readonly #resources = new Map<string, { info: MCPResource, read: ResourceReader }>();
     readonly #templates = new Map<string, { info: MCPResourceTemplate, compiled: CompiledUriTemplate, read: ResourceTemplateReader }>();
     readonly #prompts = new Map<string, { info: MCPPrompt, get: PromptHandler }>();
+    readonly #subscriptions = new SubscriptionManager();
+    readonly #tasks = new MCPTaskManager();
+    readonly #connectionCapabilities = new WeakMap<MCPServerConnection, Record<string, unknown>>();
 
     constructor( options: MCPServerOptions = {} )
     {
         this.#name = options.name ?? '@webergency-utils/ai';
         this.#version = options.version ?? '0.1.0';
         this.#tracker = options.tracker;
+        this.#subscriptionsEnabled = options.subscriptions === true;
     }
 
     public registerTool( tool: ToolDefinition, handler: ToolHandler ): void
     {
         this.#tools.set( tool.name, { definition : tool, handler } );
+    }
+
+    /** Registers a long-running task-capable tool. Advertises the `tasks` capability from the next handshake on. */
+    public registerTaskTool( tool: ToolDefinition, handler: MCPTaskHandler, options?: MCPTaskToolOptions ): void
+    {
+        this.#tasks.register( tool, handler, options );
+    }
+
+    /** Emits `notifications/resources/updated` to active subscribers watching `uri`. */
+    public notifyResourceUpdated( uri: string ): void
+    {
+        this.#subscriptions.notifyResourceUpdated( uri );
+    }
+
+    /** Emits `notifications/<kind>/list_changed` to active subscribers watching that list. */
+    public notifyListChanged( kind: 'tools' | 'resources' | 'prompts' ): void
+    {
+        this.#subscriptions.notifyListChanged( kind );
+    }
+
+    /** Registers an event subscription directly (used by HTTP SSE POST streaming for `subscriptions/listen`). */
+    public subscribe( filter: MCPSubscriptionFilter, emit: SubscriptionEmitter ): { subscriptionId: string, unsubscribe: () => void }
+    {
+        const subscriptionId = this.#subscriptions.subscribe( filter, emit );
+
+        return {
+            subscriptionId,
+            unsubscribe : () =>
+            {
+                this.#subscriptions.unsubscribe( subscriptionId );
+            }
+        };
+    }
+
+    /** Active subscription count (useful for diagnostics and lifecycle tests). */
+    public get subscriptionCount(): number
+    {
+        return this.#subscriptions.size;
     }
 
     /** Registers a fixed-URI resource. Advertises the `resources` capability from the next `initialize` on. */
@@ -175,12 +226,42 @@ export class MCPServer
             capabilities.prompts = {};
         }
 
+        if( this.#subscriptionsEnabled || this.#subscriptions.size > 0 )
+        {
+            capabilities.subscriptions = {};
+        }
+
+        if( this.#tasks.size > 0 )
+        {
+            capabilities.tasks = {};
+        }
+
         return capabilities;
     }
 
     public async connect( transport: MCPTransport ): Promise<void>
     {
         const connection = this.createConnection();
+        const subscriptionIds: string[] = [];
+
+        connection.emit = ( notification: JSONRPCNotification ): void =>
+        {
+            void transport.send( notification ).catch( () => {} );
+        };
+        connection.trackSubscription = ( id: string ): void =>
+        {
+            subscriptionIds.push( id );
+        };
+
+        transport.onClose?.( () =>
+        {
+            for( const id of subscriptionIds )
+            {
+                this.#subscriptions.unsubscribe( id );
+            }
+
+            subscriptionIds.length = 0;
+        } );
 
         transport.onMessage( async ( message ) => 
         {
@@ -256,6 +337,13 @@ export class MCPServer
             {
                 connection.initialized = true;
                 connection.protocolVersion = protocolVersion;
+
+                const clientCaps = req.params?.capabilities;
+
+                if( clientCaps && typeof clientCaps === 'object' && !Array.isArray( clientCaps ) )
+                {
+                    this.#connectionCapabilities.set( connection, clientCaps as Record<string, unknown> );
+                }
             }
 
             return {
@@ -326,10 +414,24 @@ export class MCPServer
             case 'tools/list':
             {
                 const tools: MCPTool[] = [];
+                const seen = new Set<string>();
 
                 for( const { definition } of this.#tools.values() )
                 {
+                    seen.add( definition.name );
                     tools.push( 
+                        {
+                            name        : definition.name,
+                            description : definition.description,
+                            inputSchema : toJsonSchema( definition.parameters )
+                        } );
+                }
+
+                for( const definition of this.#tasks.listDefinitions() )
+                {
+                    if( seen.has( definition.name ) ){continue;}
+
+                    tools.push(
                         {
                             name        : definition.name,
                             description : definition.description,
@@ -344,13 +446,146 @@ export class MCPServer
                 };
             }
 
+            case 'subscriptions/listen':
+                return this.#listenSubscriptions( req, connection );
+
+            case 'subscriptions/unsubscribe':
+            {
+                const subscriptionId = req.params?.subscriptionId;
+
+                if( typeof subscriptionId !== 'string' || subscriptionId.length === 0 )
+                {
+                    return { jsonrpc : '2.0', id : req.id, error : { code : JSONRPC_INVALID_PARAMS, message : "subscriptions/unsubscribe requires a string 'subscriptionId'" } };
+                }
+
+                return { jsonrpc : '2.0', id : req.id, result : { removed : this.#subscriptions.unsubscribe( subscriptionId ) } };
+            }
+
+            case 'tasks/get':
+            {
+                const taskId = req.params?.taskId;
+
+                if( typeof taskId !== 'string' || taskId.length === 0 )
+                {
+                    return { jsonrpc : '2.0', id : req.id, error : { code : JSONRPC_INVALID_PARAMS, message : "tasks/get requires a string 'taskId'" } };
+                }
+
+                const task = this.#tasks.get( taskId );
+
+                if( !task )
+                {
+                    return { jsonrpc : '2.0', id : req.id, error : { code : JSONRPC_INVALID_PARAMS, message : `Task '${taskId}' not found` } };
+                }
+
+                return { jsonrpc : '2.0', id : req.id, result : task };
+            }
+
+            case 'tasks/result':
+            {
+                const taskId = req.params?.taskId;
+
+                if( typeof taskId !== 'string' || taskId.length === 0 )
+                {
+                    return { jsonrpc : '2.0', id : req.id, error : { code : JSONRPC_INVALID_PARAMS, message : "tasks/result requires a string 'taskId'" } };
+                }
+
+                const outcome = this.#tasks.result( taskId );
+
+                if( !outcome )
+                {
+                    return { jsonrpc : '2.0', id : req.id, error : { code : JSONRPC_INVALID_PARAMS, message : `Task '${taskId}' not found` } };
+                }
+
+                if( !outcome.ready )
+                {
+                    return { jsonrpc : '2.0', id : req.id, error : { code : JSONRPC_INVALID_PARAMS, message : `Task '${taskId}' is not completed yet (status: ${outcome.task.status})` } };
+                }
+
+                if( outcome.task.status === 'failed' )
+                {
+                    return {
+                        jsonrpc : '2.0',
+                        id      : req.id,
+                        error   : outcome.task.error ?? { code : JSONRPC_INTERNAL_ERROR, message : 'Task failed' }
+                    };
+                }
+
+                if( outcome.task.status === 'cancelled' )
+                {
+                    return {
+                        jsonrpc : '2.0',
+                        id      : req.id,
+                        error   : { code : JSONRPC_INTERNAL_ERROR, message : outcome.task.message ?? `Task '${taskId}' was cancelled` }
+                    };
+                }
+
+                return { jsonrpc : '2.0', id : req.id, result : outcome.task.result };
+            }
+
+            case 'tasks/update':
+            {
+                const taskId = req.params?.taskId;
+
+                if( typeof taskId !== 'string' || taskId.length === 0 )
+                {
+                    return { jsonrpc : '2.0', id : req.id, error : { code : JSONRPC_INVALID_PARAMS, message : "tasks/update requires a string 'taskId'" } };
+                }
+
+                try
+                {
+                    const answers = req.params?.result !== undefined
+                        ? { elicitationId : req.params.elicitationId, result : req.params.result }
+                        : req.params?.input;
+                    const task = this.#tasks.update( taskId, answers );
+
+                    if( !task )
+                    {
+                        return { jsonrpc : '2.0', id : req.id, error : { code : JSONRPC_INVALID_PARAMS, message : `Task '${taskId}' not found` } };
+                    }
+
+                    return { jsonrpc : '2.0', id : req.id, result : task };
+                }
+                catch( err: unknown )
+                {
+                    return {
+                        jsonrpc : '2.0',
+                        id      : req.id,
+                        error   : { code : JSONRPC_INVALID_PARAMS, message : err instanceof Error ? err.message : String( err ) }
+                    };
+                }
+            }
+
+            case 'tasks/cancel':
+            {
+                const taskId = req.params?.taskId;
+
+                if( typeof taskId !== 'string' || taskId.length === 0 )
+                {
+                    return { jsonrpc : '2.0', id : req.id, error : { code : JSONRPC_INVALID_PARAMS, message : "tasks/cancel requires a string 'taskId'" } };
+                }
+
+                const reason = typeof req.params?.reason === 'string' ? req.params.reason : undefined;
+                const task = this.#tasks.cancel( taskId, reason );
+
+                if( !task )
+                {
+                    return { jsonrpc : '2.0', id : req.id, error : { code : JSONRPC_INVALID_PARAMS, message : `Task '${taskId}' not found` } };
+                }
+
+                return { jsonrpc : '2.0', id : req.id, result : task };
+            }
+
+            case 'tasks/list':
+                return { jsonrpc : '2.0', id : req.id, result : { tasks : this.#tasks.list() } };
+
             case 'tools/call':
             {
                 const toolName = ( req.params?.name as string ) ?? '';
                 const toolArgs = ( req.params?.arguments as Record<string, unknown> ) ?? {};
+                const taskTool = this.#tasks.getRegistered( toolName );
                 const registered = this.#tools.get( toolName );
 
-                if( !registered )
+                if( !taskTool && !registered )
                 {
                     return {
                         jsonrpc : '2.0',
@@ -398,47 +633,50 @@ export class MCPServer
                     }
                 }
 
-                try
+                if( taskTool && this.#hasClientTaskCapability( req, connection ) )
                 {
-                    const rawResult = await registered.handler( toolArgs, handlerContext );
+                    const handle = this.#tasks.start( toolName, toolArgs, handlerContext );
 
                     if( serverToolSpan )
                     {
                         serverToolSpan.end();
                     }
 
-                    let formattedContent: MCPContentItem[];
+                    return {
+                        jsonrpc : '2.0',
+                        id      : req.id,
+                        result  : handle
+                    };
+                }
 
-                    if( 
-                        rawResult && 
-                        typeof rawResult === 'object' && 
-                        'content' in rawResult && 
-                        Array.isArray( ( rawResult as { content: unknown } ).content ) 
-                    )
+                try
+                {
+                    let rawResult: unknown;
+
+                    if( registered )
                     {
-                        formattedContent = ( rawResult as { content: MCPContentItem[] } ).content;
+                        rawResult = await registered.handler( toolArgs, handlerContext );
                     }
                     else
                     {
-                        const text = typeof rawResult === 'string' 
-                            ? rawResult 
-                            : JSON.stringify( rawResult );
+                        const abortController = new AbortController();
+                        const inlineController: MCPTaskController =
+                            {
+                                signal       : abortController.signal,
+                                setStatus    : () => {},
+                                requestInput : () => {return Promise.reject( new AIError( 'Client does not advertise tasks capability for interactive input', 'MCP_CAPABILITY_MISSING' ) );}
+                            };
 
-                        formattedContent = [ { type : 'text', text } ];
+                        rawResult = await taskTool!.handler( toolArgs, inlineController, handlerContext );
                     }
 
-                    const responseResult: Record<string, unknown> = 
-                        {
-                            content : formattedContent,
-                            isError : false
-                        };
-
-                    const structured = ( rawResult as { structuredContent?: unknown } | null )?.structuredContent;
-
-                    if( structured !== undefined && Array.isArray( ( rawResult as { content?: unknown } ).content ) )
+                    if( serverToolSpan )
                     {
-                        responseResult.structuredContent = structured;
+                        serverToolSpan.end();
                     }
+
+                    const formatted = formatToolResult( rawResult );
+                    const responseResult: Record<string, unknown> = { ...formatted };
 
                     if( serverToolSpan )
                     {
@@ -495,6 +733,47 @@ export class MCPServer
             default:
                 return this.#methodNotFound( req );
         }
+    }
+
+    #hasClientTaskCapability( req: JSONRPCRequest, connection?: MCPServerConnection ): boolean
+    {
+        const metaCaps = ( req.params?._meta as Record<string, unknown> | undefined )?.[MCP_META_KEYS.CLIENT_CAPABILITIES];
+
+        if( metaCaps && typeof metaCaps === 'object' && !Array.isArray( metaCaps ) && 'tasks' in metaCaps && ( metaCaps as Record<string, unknown> ).tasks )
+        {
+            return true;
+        }
+
+        const connCaps = connection?.clientCapabilities ?? ( connection ? this.#connectionCapabilities.get( connection ) : undefined );
+
+        return Boolean( connCaps && 'tasks' in connCaps && connCaps.tasks );
+    }
+
+    #listenSubscriptions( req: JSONRPCRequest, connection?: MCPServerConnection ): JSONRPCResponse
+    {
+        const parsed = parseSubscriptionFilter( req.params );
+
+        if( !parsed.ok )
+        {
+            return {
+                jsonrpc : '2.0',
+                id      : req.id,
+                error   : { code : JSONRPC_INVALID_PARAMS, message : parsed.message }
+            };
+        }
+
+        const subscriptionId = this.#subscriptions.subscribe( parsed.filter, ( notification ) =>
+        {
+            connection?.emit?.( notification );
+        } );
+
+        connection?.trackSubscription?.( subscriptionId );
+
+        return {
+            jsonrpc : '2.0',
+            id      : req.id,
+            result  : { subscriptionId }
+        };
     }
 
     #methodNotFound( req: JSONRPCRequest ): JSONRPCResponse

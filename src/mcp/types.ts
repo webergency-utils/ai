@@ -89,12 +89,74 @@ export interface MCPImplementationInfo
 
 export interface MCPServerCapabilities
 {
-    tools?        : { listChanged?: boolean }
-    resources?    : { subscribe?: boolean, listChanged?: boolean }
-    prompts?      : { listChanged?: boolean }
-    logging?      : Record<string, unknown>
-    completions?  : Record<string, unknown>
+    tools?         : { listChanged?: boolean }
+    resources?     : { subscribe?: boolean, listChanged?: boolean }
+    prompts?       : { listChanged?: boolean }
+    logging?       : Record<string, unknown>
+    completions?   : Record<string, unknown>
+    subscriptions? : Record<string, unknown>
+    tasks?         : Record<string, unknown>
+    experimental?  : Record<string, unknown>
+}
+
+export interface MCPClientCapabilities
+{
+    elicitation?  : Record<string, unknown>
+    tasks?        : Record<string, unknown>
     experimental? : Record<string, unknown>
+    [key: string] : unknown
+}
+
+export interface MCPSubscriptionFilter
+{
+    resourceSubscriptions? : string[]
+    toolListChanged?       : boolean
+    resourceListChanged?   : boolean
+    promptListChanged?     : boolean
+}
+
+export interface MCPSubscriptionAck
+{
+    subscriptionId : string
+}
+
+export interface MCPElicitationRequest
+{
+    mode             : 'form' | 'url'
+    message          : string
+    requestedSchema? : Record<string, unknown>
+    url?             : string
+    elicitationId?   : string
+}
+
+export interface MCPElicitationResult
+{
+    action   : 'accept' | 'decline' | 'cancel'
+    content? : Record<string, unknown>
+}
+
+export type MCPTaskStatus = 'working' | 'input_required' | 'completed' | 'failed' | 'cancelled';
+
+export interface MCPTaskHandle
+{
+    resultType      : 'task'
+    taskId          : string
+    status          : MCPTaskStatus
+    pollIntervalMs? : number
+}
+
+export interface MCPTask
+{
+    taskId          : string
+    status          : MCPTaskStatus
+    toolName?       : string
+    message?        : string
+    inputRequests?  : MCPElicitationRequest[]
+    result?         : MCPToolResult
+    error?          : { code: number, message: string }
+    pollIntervalMs? : number
+    createdAt       : string
+    updatedAt       : string
 }
 
 export type MCPCapabilityName = 'tools' | 'resources' | 'prompts';

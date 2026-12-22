@@ -28,6 +28,13 @@ export const MCP_META_KEYS =
         CLIENT_CAPABILITIES : 'io.modelcontextprotocol/clientCapabilities'
     } as const;
 
+export const MCP_EXTENSIONS =
+    {
+        TASKS         : 'io.modelcontextprotocol/tasks',
+        ELICITATION   : 'io.modelcontextprotocol/elicitation',
+        SUBSCRIPTIONS : 'io.modelcontextprotocol/subscriptions'
+    } as const;
+
 export function isSupportedProtocolVersion( version: unknown ): version is string
 {
     return typeof version === 'string' && SUPPORTED_PROTOCOL_VERSIONS.includes( version );

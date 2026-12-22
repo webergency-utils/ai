@@ -1,10 +1,16 @@
 import { AIError } from '../core/error.js';
-import { parseSSEStream } from '../core/stream.js';
+import { createSSEDecoder, parseSSEStream } from '../core/stream.js';
 import { authorizedFetch, type MCPAuthOptions } from './auth.js';
 import { MAX_ERROR_BODY_CHARS, readTruncated } from './http-util.js';
 import { isStatelessProtocolVersion } from './protocol.js';
-import type { JSONRPCMessage, JSONRPCResponse, MCPTransport } from './types.js';
+import type { JSONRPCMessage, JSONRPCNotification, JSONRPCRequest, JSONRPCResponse, MCPTransport } from './types.js';
 import { traceparentFromMeta } from '../trace/propagation.js';
+
+export interface MCPSubscriptionStreamHandle
+{
+    subscriptionId : string
+    close()        : void
+}
 
 export interface StreamableHTTPTransportOptions extends MCPAuthOptions
 {
@@ -579,6 +585,237 @@ export class StreamableHTTPTransport implements MCPTransport
 
             throw new AIError( 'MCP listening stream dropped and could not be resumed', 'MCP_TRANSPORT_ERROR', { lastEventId : state.lastEventId } );
         }
+    }
+
+    /**
+     * Opens a long-lived SSE POST stream for `subscriptions/listen`. Resolves with the server-assigned
+     * `subscriptionId` and a `close()` handle once the ack frame arrives; subsequent notifications are
+     * forwarded to `onNotification` until `close()`, `signal` abort, or `transport.close()`.
+     */
+    public async openSubscriptionStream(
+        request: JSONRPCRequest,
+        onNotification: ( notification: JSONRPCNotification ) => void,
+        signal?: AbortSignal
+    ): Promise<MCPSubscriptionStreamHandle>
+    {
+        if( !this.#connected || this.#closed )
+        {
+            throw new AIError( 'StreamableHTTPTransport is not connected', 'MCP_TRANSPORT_ERROR' );
+        }
+
+        if( signal?.aborted )
+        {
+            throw new AIError( 'Subscription stream aborted', 'MCP_REQUEST_ABORTED', { id : request.id } );
+        }
+
+        const controller = new AbortController();
+        this.#inflight.add( controller );
+
+        const onExternalAbort = (): void =>
+        {
+            controller.abort();
+        };
+
+        signal?.addEventListener( 'abort', onExternalAbort, { once : true } );
+
+        let response: Response;
+
+        try
+        {
+            response = await this.#fetchAuthorized(
+                { method : 'POST', body : JSON.stringify( request ), signal : controller.signal },
+                {
+                    'content-type' : 'application/json',
+                    accept         : 'text/event-stream',
+                    ...this.#traceHeaders( request ),
+                    ...this.#methodHeaders( request )
+                }
+            );
+        }
+        catch( error: unknown )
+        {
+            this.#inflight.delete( controller );
+            signal?.removeEventListener( 'abort', onExternalAbort );
+
+            throw error;
+        }
+
+        if( !response.ok )
+        {
+            this.#inflight.delete( controller );
+            signal?.removeEventListener( 'abort', onExternalAbort );
+            await this.#throwHttpError( response );
+        }
+
+        const contentType = ( response.headers.get( 'content-type' ) ?? '' ).split( ';' )[0].trim().toLowerCase();
+
+        if( contentType !== 'text/event-stream' || !response.body )
+        {
+            this.#inflight.delete( controller );
+            signal?.removeEventListener( 'abort', onExternalAbort );
+            await response.body?.cancel().catch( () => {} );
+
+            throw protocolError( `MCP subscription stream answered with content-type '${contentType || '(none)'}'`, { contentType } );
+        }
+
+        const reader = response.body.getReader();
+        const textDecoder = new TextDecoder();
+        const sseDecoder = createSSEDecoder();
+        const buffered: JSONRPCMessage[] = [];
+
+        const onCancelAbort = (): void =>
+        {
+            void reader.cancel().catch( () => {} );
+        };
+
+        controller.signal.addEventListener( 'abort', onCancelAbort, { once : true } );
+
+        const cleanup = (): void =>
+        {
+            this.#inflight.delete( controller );
+            signal?.removeEventListener( 'abort', onExternalAbort );
+            controller.signal.removeEventListener( 'abort', onCancelAbort );
+        };
+
+        const readNextBatch = async (): Promise<boolean> =>
+        {
+            const { done, value } = await reader.read();
+
+            if( done )
+            {
+                for( const event of sseDecoder.flush() )
+                {
+                    if( ( event.event === undefined || event.event === 'message' ) && event.data !== '' )
+                    {
+                        buffered.push( this.#decode( event.data ) );
+                    }
+                }
+
+                return true;
+            }
+
+            const chunk = textDecoder.decode( value, { stream : true } );
+
+            for( const event of sseDecoder.push( chunk ) )
+            {
+                if( ( event.event === undefined || event.event === 'message' ) && event.data !== '' )
+                {
+                    buffered.push( this.#decode( event.data ) );
+                }
+            }
+
+            return false;
+        };
+
+        let subscriptionId: string | undefined;
+
+        try
+        {
+            while( subscriptionId === undefined )
+            {
+                if( buffered.length === 0 )
+                {
+                    const done = await readNextBatch();
+
+                    if( done && buffered.length === 0 )
+                    {
+                        throw new AIError( 'MCP subscription stream ended before acknowledgment arrived', 'MCP_TRANSPORT_ERROR', { id : request.id } );
+                    }
+                }
+
+                while( buffered.length > 0 )
+                {
+                    const message = buffered.shift()!;
+
+                    if( isResponseFor( message, request.id ) )
+                    {
+                        if( message.error )
+                        {
+                            throw new AIError( `MCP subscriptions/listen failed: ${message.error.message}`, 'MCP_CLIENT_ERROR', message.error );
+                        }
+
+                        const rawId = ( message.result as { subscriptionId?: unknown } | undefined )?.subscriptionId;
+
+                        if( typeof rawId !== 'string' || rawId.length === 0 )
+                        {
+                            throw protocolError( 'MCP subscriptions/listen response is missing a string subscriptionId', { result : message.result } );
+                        }
+
+                        subscriptionId = rawId;
+                        break;
+                    }
+
+                    if( 'method' in message && !( 'id' in message && message.id !== undefined ) )
+                    {
+                        onNotification( message as JSONRPCNotification );
+                    }
+                }
+            }
+        }
+        catch( error: unknown )
+        {
+            controller.abort();
+            cleanup();
+
+            throw error;
+        }
+
+        const pumpRest = async (): Promise<void> =>
+        {
+            try
+            {
+                while( !controller.signal.aborted )
+                {
+                    while( buffered.length > 0 )
+                    {
+                        const message = buffered.shift()!;
+
+                        if( 'method' in message && !( 'id' in message && message.id !== undefined ) )
+                        {
+                            onNotification( message as JSONRPCNotification );
+                        }
+                    }
+
+                    const done = await readNextBatch();
+
+                    if( done )
+                    {
+                        while( buffered.length > 0 )
+                        {
+                            const message = buffered.shift()!;
+
+                            if( 'method' in message && !( 'id' in message && message.id !== undefined ) )
+                            {
+                                onNotification( message as JSONRPCNotification );
+                            }
+                        }
+
+                        break;
+                    }
+                }
+            }
+            catch( error: unknown )
+            {
+                if( !controller.signal.aborted && !this.#closed )
+                {
+                    this.#errorHandler?.( error instanceof Error ? error : new AIError( String( error ), 'MCP_TRANSPORT_ERROR' ) );
+                }
+            }
+            finally
+            {
+                cleanup();
+            }
+        };
+
+        void pumpRest();
+
+        return {
+            subscriptionId,
+            close : () =>
+            {
+                controller.abort();
+            }
+        };
     }
 
     public async close(): Promise<void>

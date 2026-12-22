@@ -4,6 +4,7 @@ import type {
     ChoiceQuestion, 
     DecisionAnswers, 
     DecisionInputLimits, 
+    DecisionInstructions,
     DecisionModel, 
     DecisionQuestion, 
     DecisionQuestions, 
@@ -31,10 +32,21 @@ interface WireAnswer
     type?          : string
     choice?        : string
     score?         : number
+    noul?          : number
     value?         : number
     probability?   : number
     confidence?    : number
     probabilities? : Record<string, number> | number[]
+}
+
+interface WireUsage
+{
+    total_input_tokens?   : number
+    total_output_tokens?  : number
+    total_thought_tokens? : number
+    total_cached_tokens?  : number
+    total_tokens?         : number
+    [key: string]         : unknown
 }
 
 interface WireUsageMetadata
@@ -44,12 +56,20 @@ interface WireUsageMetadata
     [key: string]     : unknown
 }
 
+interface WirePromptFeedback
+{
+    block_reason? : string
+    [key: string] : unknown
+}
+
 interface WireResponse
 {
-    model?         : string
-    modelVersion?  : string
-    answers?       : Record<string, WireAnswer>
-    usageMetadata? : WireUsageMetadata
+    model?           : string
+    modelVersion?    : string
+    answers?         : Record<string, WireAnswer>
+    usage?           : WireUsage
+    usageMetadata?   : WireUsageMetadata
+    prompt_feedback? : WirePromptFeedback
 }
 
 export interface GeminiDecisionConfig extends Omit<ModelConfig, 'provider' | 'model'>
@@ -61,42 +81,71 @@ export interface GeminiDecisionConfig extends Omit<ModelConfig, 'provider' | 'mo
     inputLimits? : DecisionInputLimits | false
 }
 
-/** Translates a library question to Gemini `:decide` wire format. */
+function toInstructionText( value: DecisionInstructions | null | undefined, fallback: string ): string
+{
+    if( typeof value === 'string' && value.length > 0 )
+    {
+        return value;
+    }
+
+    if( value !== undefined && value !== null && typeof value === 'object' )
+    {
+        return JSON.stringify( value );
+    }
+
+    return fallback;
+}
+
+/** Translates a library question to Gemini Decisions API (`POST /v1beta/decisions`) wire format. */
 export function toGeminiDecisionQuestion( question: DecisionQuestion ): WireQuestion
 {
     if( question.type === 'choice' )
     {
         return {
-            type    : 'choice',
-            ...( question.instructions !== undefined ? { instructions : question.instructions } : {} ),
-            options : question.options.map( ( option ) => 
-            {
-                return option.description !== undefined
-                    ? { label : option.label, description : option.description }
-                    : { label : option.label };
-            } )
+            type         : 'choice',
+            instructions : toInstructionText( question.instructions, 'Choose the best matching option.' ),
+            criteria     : Object.fromEntries(
+                question.options.map( ( option ) =>
+                {
+                    return [
+                        option.label,
+                        option.description !== undefined ? toInstructionText( option.description, '' ) : ''
+                    ];
+                } )
+            )
         };
     }
 
     if( question.type === 'score' )
     {
         return {
-            type   : 'score',
-            ...( question.instructions !== undefined ? { instructions : question.instructions } : {} ),
-            levels : [ ...question.levels ]
+            type         : 'score',
+            instructions : toInstructionText( question.instructions, 'Score the input according to the rubric levels.' ),
+            criteria     : question.levels.map( ( level ) => {return level === null ? '' : toInstructionText( level, '' );} )
         };
     }
 
+    const criteria: Record<string, string> = {};
+
+    if( question.yes !== undefined )
+    {
+        criteria.true_description = toInstructionText( question.yes, '' );
+    }
+
+    if( question.no !== undefined )
+    {
+        criteria.false_description = toInstructionText( question.no, '' );
+    }
+
     return {
-        type : 'yesNo',
-        ...( question.instructions !== undefined ? { instructions : question.instructions } : {} ),
-        ...( question.yes !== undefined ? { yes : question.yes } : {} ),
-        ...( question.no !== undefined ? { no : question.no } : {} )
+        type         : 'noul',
+        instructions : toInstructionText( question.instructions, 'Evaluate whether the statement is true or false.' ),
+        ...( Object.keys( criteria ).length > 0 ? { criteria } : {} )
     };
 }
 
 /**
- * Native HTTP adapter for Gemini's `:decide` endpoint (`POST /models/{model}:decide`).
+ * Native HTTP adapter for Gemini's Decisions API (`POST /v1beta/decisions`).
  * Reuses the shared transport, so cancellation, timeouts, and retries match chat calls.
  */
 export class GeminiDecisionAdapter extends BaseTransport implements DecisionModel
@@ -140,9 +189,11 @@ export class GeminiDecisionAdapter extends BaseTransport implements DecisionMode
         }
 
         const names = Object.keys( request.questions );
+        const input = typeof request.input === 'string' ? request.input : JSON.stringify( request.input );
         const body =
             {
-                input     : request.input,
+                model     : this.model,
+                input,
                 questions : Object.fromEntries( names.map( ( name ) => {return [ name, toGeminiDecisionQuestion( request.questions[ name ] ) ];} ) )
             };
 
@@ -151,7 +202,7 @@ export class GeminiDecisionAdapter extends BaseTransport implements DecisionMode
         try
         {
             response = await this.request( {
-                url  : `${this.#baseUrl}/models/${this.model}:decide`,
+                url  : `${this.#baseUrl}/decisions`,
                 init : {
                     method  : 'POST',
                     headers : {
@@ -174,20 +225,14 @@ export class GeminiDecisionAdapter extends BaseTransport implements DecisionMode
         }
 
         const data = await response.json() as WireResponse;
+
+        if( data?.prompt_feedback?.block_reason )
+        {
+            throw new ProviderError( this.provider, `Decision request blocked: ${data.prompt_feedback.block_reason}`, 400, data );
+        }
+
         const answers = this.#parseAnswers( request.questions, data );
-        const usageMetadata = data.usageMetadata;
-        const hasPrompt = typeof usageMetadata?.promptTokenCount === 'number' && Number.isFinite( usageMetadata.promptTokenCount );
-        const hasTotal = typeof usageMetadata?.totalTokenCount === 'number' && Number.isFinite( usageMetadata.totalTokenCount );
-        const usageFields = hasPrompt || hasTotal
-            ? {
-                usage : {
-                    promptTokens     : hasPrompt ? usageMetadata!.promptTokenCount! : usageMetadata!.totalTokenCount!,
-                    completionTokens : 0,
-                    totalTokens      : hasTotal ? usageMetadata!.totalTokenCount! : usageMetadata!.promptTokenCount!,
-                    raw              : usageMetadata as Record<string, unknown>
-                }
-            }
-            : { usageMissing : true as const };
+        const usageFields = this.#parseUsage( data );
 
         return {
             answers,
@@ -196,6 +241,59 @@ export class GeminiDecisionAdapter extends BaseTransport implements DecisionMode
             raw        : data,
             ...usageFields
         };
+    }
+
+    #parseUsage( data: WireResponse ): Pick<DecisionResponse, 'usage' | 'usageMissing'>
+    {
+        const rawUsage = data.usage;
+
+        if( rawUsage && typeof rawUsage === 'object' )
+        {
+            const hasInput = typeof rawUsage.total_input_tokens === 'number' && Number.isFinite( rawUsage.total_input_tokens );
+            const hasOutput = typeof rawUsage.total_output_tokens === 'number' && Number.isFinite( rawUsage.total_output_tokens );
+            const hasTotal = typeof rawUsage.total_tokens === 'number' && Number.isFinite( rawUsage.total_tokens );
+
+            if( hasInput || hasOutput || hasTotal )
+            {
+                const promptTokens = hasInput ? rawUsage.total_input_tokens! : ( hasTotal ? rawUsage.total_tokens! : 0 );
+                const completionTokens = hasOutput ? rawUsage.total_output_tokens! : 0;
+                const totalTokens = hasTotal ? rawUsage.total_tokens! : promptTokens + completionTokens;
+                const thoughts = Number( rawUsage.total_thought_tokens ?? 0 );
+
+                return {
+                    usage : {
+                        promptTokens,
+                        completionTokens,
+                        totalTokens,
+                        ...( Number.isFinite( thoughts ) && thoughts > 0 ? { reasoningTokens : thoughts } : {} ),
+                        ...( typeof rawUsage.total_cached_tokens === 'number' && Number.isFinite( rawUsage.total_cached_tokens )
+                            ? { cachedPromptReadTokens : rawUsage.total_cached_tokens }
+                            : {} ),
+                        promptTokensInclusiveOfCacheRead  : true,
+                        promptTokensInclusiveOfCacheWrite : true,
+                        raw                               : rawUsage as Record<string, unknown>
+                    }
+                };
+            }
+        }
+
+        const usageMetadata = data.usageMetadata;
+        const hasPrompt = typeof usageMetadata?.promptTokenCount === 'number' && Number.isFinite( usageMetadata.promptTokenCount );
+        const hasTotal = typeof usageMetadata?.totalTokenCount === 'number' && Number.isFinite( usageMetadata.totalTokenCount );
+
+        if( hasPrompt || hasTotal )
+        {
+            return {
+                usage : {
+                    promptTokens     : hasPrompt ? usageMetadata!.promptTokenCount! : usageMetadata!.totalTokenCount!,
+                    completionTokens : 0,
+                    totalTokens      : hasTotal ? usageMetadata!.totalTokenCount! : usageMetadata!.promptTokenCount!,
+                    raw              : usageMetadata as Record<string, unknown>
+                }
+            };
+        }
+
+        return { usageMissing : true as const };
     }
 
     #parseAnswers<Q extends DecisionQuestions>( questions: Q, data: WireResponse ): DecisionAnswers<Q>
@@ -224,16 +322,23 @@ export class GeminiDecisionAdapter extends BaseTransport implements DecisionMode
 
     #parseAnswer( name: string, question: DecisionQuestion, wire: WireAnswer ): unknown
     {
+        if( question.type === 'yesNo' )
+        {
+            if( wire.type !== undefined && wire.type !== 'noul' && wire.type !== 'yesNo' )
+            {
+                throw new ProviderError( this.provider, `Answer '${name}' has type '${String( wire.type )}', expected 'noul'`, 502, wire );
+            }
+
+            const rawProb = wire.noul !== undefined
+                ? wire.noul
+                : ( wire.probability !== undefined ? wire.probability : wire.value );
+
+            return buildYesNoAnswer( toProbability( this.provider, `Answer '${name}' probability`, rawProb ) );
+        }
+
         if( wire.type !== undefined && wire.type !== question.type )
         {
             throw new ProviderError( this.provider, `Answer '${name}' has type '${String( wire.type )}', expected '${question.type}'`, 502, wire );
-        }
-
-        if( question.type === 'yesNo' )
-        {
-            const rawProb = wire.probability !== undefined ? wire.probability : wire.value;
-
-            return buildYesNoAnswer( toProbability( this.provider, `Answer '${name}' probability`, rawProb ) );
         }
 
         const probabilities = wire.probabilities;

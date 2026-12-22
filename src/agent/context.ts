@@ -13,6 +13,7 @@ export interface ExecutionContext
     readonly activeSpan? : Span
     /** Opt-in prompt/completion capture policy, inherited from the `TraceCollector`. Absent means nothing is captured. */
     readonly capture?    : ContentCaptureConfig
+    readonly tracker?    : SpendTracker
     reportSpend( entry: CategorySpendInput ): void
     startSpan( name: string, options?: SpanOptions ): Span
     withSpan<T>( 
@@ -59,6 +60,11 @@ export class SimpleExecutionContext implements ExecutionContext
         this.#onSpend = options.onSpend;
         this.#onSpanStart = options.onSpanStart;
         this.#onSpanEnd = options.onSpanEnd;
+    }
+
+    public get tracker(): SpendTracker | undefined
+    {
+        return this.#tracker;
     }
 
     public reportSpend( entry: CategorySpendInput ): void

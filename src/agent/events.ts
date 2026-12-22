@@ -13,6 +13,7 @@ export type AgentEvent =
     | { type : 'tool:call',        step : number, toolCall : ToolCall }
     | { type : 'tool:result',      step : number, toolCallId : string, name : string, content : string, isError : boolean }
     | { type : 'step:finish',      step : number, usage? : UsageMetrics, finishReason? : ModelResponse['finishReason'], toolCalls : number }
+    | { type : 'agent:compact',    step : number, originalMessages : number, compactedMessages : number, estimatedTokensBefore : number, estimatedTokensAfter : number, preservedPrefixCount : number }
     | { type : 'finish',           result : AgentResult };
 
 export type AgentEmit = ( event: AgentEvent ) => void;

@@ -61,9 +61,10 @@ export type ChatMessage =
 
 export type ToolDefinition =
     {
-        name        : string
-        description : string
-        parameters  : JsonSchema | Record<string, unknown>
+        name          : string
+        description   : string
+        parameters    : JsonSchema | Record<string, unknown>
+        deferLoading? : boolean
     }
 
 export type UsageMetrics =
@@ -103,6 +104,8 @@ export type ModelConfig =
     {
         provider       : string
         model          : string
+        /** Selects transport mode on OpenAI/Gemini; defaults to existing `'chat'` / `generateContent`. */
+        api?           : 'chat' | 'responses' | 'interactions'
         apiKey?        : string
         apiKeyEnvVar?  : string
         baseUrl?       : string
@@ -147,10 +150,16 @@ export type ModelRequest =
         outputMode?    : OutputMode
         /** OpenAI prompt-cache routing key. */
         promptCacheKey?  : string
-        promptCache?     : PromptCacheConfig
-        reasoningEffort? : ReasoningEffort
-        store?           : boolean
-        signal?          : AbortSignal
+        promptCache?       : PromptCacheConfig
+        reasoningEffort?   : ReasoningEffort
+        store?             : boolean
+        /** Chains turns server-side on OpenAI Responses API (`previous_response_id`) and Gemini Interactions API (`previous_interaction_id`). */
+        previousResponseId? : string
+        /** Enables long-running / long-decode background execution on Responses & Interactions. */
+        background?        : boolean
+        /** Enables deferred tool loading (Gemini Interactions `defer_loading: true` + `tool_search`). */
+        deferToolLoading?  : boolean
+        signal?            : AbortSignal
         /** W3C `traceparent` of the calling span; only sent when the adapter config enables `propagateTraceContext`. */
         traceparent?   : string
         timeoutMs?     : number
@@ -179,6 +188,8 @@ export type ModelResponse =
          * Metering bills this when present.
          */
         model?            : string
+        /** Returned response or interaction id (e.g. `resp_...` or interaction `id`) for stateful chaining. */
+        responseId?       : string
         providerMetadata? : Record<string, unknown>
         finishReason      : 'stop' | 'tool_calls' | 'length' | 'content_filter' | 'error' | 'other'
         raw               : unknown
@@ -202,6 +213,8 @@ export type ModelStreamChunk =
         usage?            : UsageMetrics
         /** Served model id when the provider includes it on this chunk (e.g. Gemini `modelVersion`). */
         model?            : string
+        /** Returned response or interaction id (e.g. `resp_...` or interaction `id`) for stateful chaining. */
+        responseId?       : string
         providerMetadata? : Record<string, unknown>
         finishReason?     : 'stop' | 'tool_calls' | 'length' | 'content_filter' | 'error' | 'other'
         raw?              : unknown

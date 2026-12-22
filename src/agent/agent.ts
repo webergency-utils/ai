@@ -17,6 +17,8 @@ import { createMeteredModel } from '../providers/metered.js';
 import { runOrdered } from './concurrency.js';
 import { assertGuardrailConfig, runGuardrails, type AgentGuardrails, type GuardrailVerdict } from './guardrails.js';
 import { EventChannel, type AgentEmit, type AgentEvent } from './events.js';
+import type { ContextCompactor } from './compaction.js';
+import { createSubagentTool, type SubagentToolOptions } from './subagent.js';
 
 export interface AgentConfig
 {
@@ -39,6 +41,8 @@ export interface AgentConfig
     spendTracker?      : SpendTracker
     jitRetriever?      : JITToolRetriever
     collector?         : TraceCollector
+    /** Optional cache-aware context compactor run before each model step in the loop. */
+    compactor?         : ContextCompactor
 }
 
 export interface AgentRunOptions
@@ -154,6 +158,7 @@ export class Agent
     readonly #spendTracker?     : SpendTracker;
     readonly #jitRetriever?     : JITToolRetriever;
     readonly #collector?        : TraceCollector;
+    readonly #compactor?        : ContextCompactor;
 
     constructor( config: AgentConfig )
     {
@@ -199,6 +204,7 @@ export class Agent
         this.#spendTracker = config.spendTracker;
         this.#jitRetriever = config.jitRetriever;
         this.#collector = config.collector;
+        this.#compactor = config.compactor;
     }
 
     /**
@@ -234,6 +240,12 @@ export class Agent
     public resumeStream( threadId: string, options: Omit<AgentRunOptions, 'threadId' | 'interrupted'> = {} ): AsyncGenerator<AgentEvent, void>
     {
         return this.#drive( ( signal, emit ) => {return this.#startResume( threadId, options, signal, emit, true );}, options.signal );
+    }
+
+    /** Wraps this agent as a {@link Tool} so a parent agent can delegate tasks to it. */
+    public asTool( options: SubagentToolOptions ): Tool
+    {
+        return createSubagentTool( this, options );
     }
 
     #assertExpectedFailure( error: unknown ): void
@@ -656,6 +668,33 @@ export class Agent
                                 stepSpan.setAttribute( 'step.index', stepIndex );
                                 emit( { type : 'step:start', step : stepIndex } );
 
+                                if( this.#compactor )
+                                {
+                                    const originalMessages = messages.length;
+                                    const compacted = await this.#compactor.compact( messages,
+                                        {
+                                            provider : this.#model.provider,
+                                            model    : this.#model.model,
+                                            signal
+                                        } );
+
+                                    if( compacted.compacted )
+                                    {
+                                        messages.splice( 0, messages.length, ...compacted.messages );
+                                        safeLength = Math.min( safeLength, messages.length );
+                                        emit(
+                                            {
+                                                type                  : 'agent:compact',
+                                                step                  : stepIndex,
+                                                originalMessages,
+                                                compactedMessages     : compacted.messages.length,
+                                                estimatedTokensBefore : compacted.estimatedTokensBefore,
+                                                estimatedTokensAfter  : compacted.estimatedTokensAfter,
+                                                preservedPrefixCount  : compacted.preservedPrefixCount
+                                            } );
+                                    }
+                                }
+
                                 const response = await this.#callModel( {
                                     stepCtx,
                                     stepIndex,
@@ -884,16 +923,25 @@ export class Agent
             streaming ? 'model:stream' : 'model:generate', 
             async ( modelSpan ) => 
             {
-                const model = this.#spendTracker 
+                const ctxTracker = stepCtx.tracker;
+                const extraBudgetTracker = ctxTracker && ctxTracker !== this.#spendTracker ? ctxTracker : undefined;
+
+                if( extraBudgetTracker )
+                {
+                    extraBudgetTracker.assertModelCallAllowed( { provider : this.#model.provider, model : this.#model.model } );
+                }
+
+                const meteringTracker = this.#spendTracker ?? extraBudgetTracker;
+                const model = meteringTracker 
                     ? createMeteredModel( this.#model, {
-                        tracker : this.#spendTracker,
+                        tracker : meteringTracker,
                         getSpan : () => {return modelSpan;},
                         threadId,
                         agentId
                     } )
                     : this.#model;
 
-                const prevModelSpend = this.#spendTracker?.getCategorySpend( 'model' ) ?? 0;
+                const prevModelSpend = meteringTracker?.getCategorySpend( 'model' ) ?? 0;
                 const request: ModelRequest = {
                     messages,
                     systemPrompt : this.#instructions,
@@ -999,11 +1047,20 @@ export class Agent
                         completionTokens : response.usage.completionTokens,
                         totalTokens      : response.usage.totalTokens
                     } );
+
+                    if( this.#spendTracker && extraBudgetTracker )
+                    {
+                        extraBudgetTracker.record( this.#model.model, response.usage, {
+                            provider : this.#model.provider,
+                            threadId,
+                            agentId
+                        } );
+                    }
                 }
 
-                if( this.#spendTracker )
+                if( meteringTracker )
                 {
-                    response.spendDeltaUSD = Math.max( 0, this.#spendTracker.getCategorySpend( 'model' ) - prevModelSpend );
+                    response.spendDeltaUSD = Math.max( 0, meteringTracker.getCategorySpend( 'model' ) - prevModelSpend );
                 }
 
                 return response;

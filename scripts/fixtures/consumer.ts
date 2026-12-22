@@ -5,10 +5,14 @@ import { AIError } from '@webergency-utils/ai/core';
 import { OpenAIProviderAdapter } from '@webergency-utils/ai/providers';
 import { MemoryDocStore as Store } from '@webergency-utils/ai/storage';
 import { MCPClient, MCPServer } from '@webergency-utils/ai/mcp';
-import { SpendTracker as Tracker } from '@webergency-utils/ai/spend';
+import { SpendTracker as Tracker, analyzeCacheEfficiency, formatCacheEfficiencyReport } from '@webergency-utils/ai/spend';
 import { Agent as A, createTool as tool } from '@webergency-utils/ai/agent';
 import { Workflow } from '@webergency-utils/ai/workflow';
 import { TraceCollector as Collector, exportTraceToOTLP } from '@webergency-utils/ai/trace';
+import { createBatchModel, MeteredBatchModel } from '@webergency-utils/ai/batch';
+import { createMockModel, createRecordedModel, runEval } from '@webergency-utils/ai/testing';
+import { createImageModel, createSpeechModel } from '@webergency-utils/ai/media';
+import { createRealtimeSession } from '@webergency-utils/ai/realtime';
 import pkg from '@webergency-utils/ai/package.json' with { type: 'json' };
 
 const model: LanguageModel = createModel( { provider : 'openai', model : 'gpt-4o', apiKey : 'k' } );
@@ -25,4 +29,13 @@ const echo = createTool<{ text: string }, string>( {
 
 const agent = new Agent( { model, tools : [ echo ], instructions : 'be brief' } );
 
-export const used = [ pending, caps, agent, MemoryDocStore, SpendTracker, TraceCollector, schema, AIError, OpenAIProviderAdapter, Store, MCPClient, MCPServer, Tracker, A, tool, Workflow, Collector, exportTraceToOTLP, pkg.version ];
+export const used = [
+    pending, caps, agent, MemoryDocStore, SpendTracker, TraceCollector, schema,
+    AIError, OpenAIProviderAdapter, Store, MCPClient, MCPServer, Tracker, analyzeCacheEfficiency, formatCacheEfficiencyReport, A, tool,
+    Workflow, Collector, exportTraceToOTLP,
+    createBatchModel, MeteredBatchModel,
+    createMockModel, createRecordedModel, runEval,
+    createImageModel, createSpeechModel,
+    createRealtimeSession,
+    pkg.version
+];

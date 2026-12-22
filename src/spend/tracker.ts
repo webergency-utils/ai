@@ -3,6 +3,7 @@ import { BudgetRefusedError } from '../core/error.js';
 import type { WarningEvent } from '../core/warning.js';
 import type { ModelPricing, PricingIdentity } from './pricing.js';
 import { type SpendDetails, SpendCalculator, defaultSpendCalculator, type CalculateSpendOptions } from './calculator.js';
+import { type CacheEfficiencyOptions, type CacheEfficiencyReport, analyzeCacheEfficiency } from './cache-efficiency.js';
 import 
 { 
     type SpendCategory, 
@@ -334,6 +335,11 @@ export class SpendTracker
         }
 
         return tracker;
+    }
+
+    public analyzeCacheEfficiency( options?: CacheEfficiencyOptions ): CacheEfficiencyReport
+    {
+        return analyzeCacheEfficiency( this, options );
     }
 
     public reset(): void

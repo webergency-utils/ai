@@ -16,6 +16,17 @@ Versions before 1.0.0 may include breaking changes in minor releases.
 - Gemini 4 support: `promptCache : 'off'` (`cache_control : { mode : 'off' }`), `reasoningEffort` (`thinkingConfig`), `store`, `part.thought` reasoning routing, `thoughtSignature`/`thoughtParts` capture and round-trip, and extended `usageMetadata` parsing (including `SDKBridgeAdapter.callGeminiSDK` and `GeminiEmbeddingAdapter`).
 - OpenAI / Anthropic / Spend / Trace: `reportedCostUSD` gateway billing precedence (`costSource : 'provider' | 'calculated'`), `serviceTier` multipliers, `ScheduledModelPricing` and date-gated Gemini 4 implicit cache-write billing (starting 2027-01-12), OpenAI `promptCache`/`reasoningEffort`/`store` forwarding and `usage.cost`/`service_tier`/`cache_write_tokens` parsing, Anthropic adaptive `reasoningEffort` and thinking block/signature round-trips, and `GENAI_ATTR.USAGE_COST_USD` / `RESPONSE_SERVICE_TIER`.
 - Capability table now includes `Reasoning effort` and `Request cache` columns.
+- FinOps Cache-Efficiency Analyzer (`@webergency-utils/ai/spend`): `analyzeCacheEfficiency`, `formatCacheEfficiencyReport`, and `SpendTracker.analyzeCacheEfficiency()` reporting hit rate, reuse ratio, break-even ratio, net cache savings, pricing-cliff crossings, and actionable recommendations (`disable_implicit_cache`, `ttl_mismatch`, `low_cache_hit_rate`, `pricing_cliff_crossed`, `pricing_cliff_approaching`, `unpriced_cache_gaps`).
+- ClusterFuzzLite & Jazzer.js fuzz targets: `fuzz_mcp.cjs` (MCP `2026-07-28` elicitation URL safety, W3C `traceparent`, stateless JSON-RPC dispatch) and `fuzz_parsers.cjs` (realtime helpers, tool-argument parsing, FinOps calculator/analyzer invariants, and `CacheAwareCompactor` tool-boundary safety), wired into `.clusterfuzzlite/build.sh`, `.github/workflows/fuzz.yml`, and `npm run fuzz:all`.
+- Stateful API adapters: `OpenAIResponsesAdapter` (`createOpenAIResponsesModel`, dispatched when `api : 'responses'`) and `GeminiInteractionsAdapter` (`createGeminiInteractionsModel`, dispatched when `api : 'interactions'`) with `previousResponseId`, `background`, `deferLoading`/`deferToolLoading`, `responseId` capture, SSE streaming, and `retrieve()`/`cancel()`.
+- Routing & resilience: `CircuitBreaker`, `RouterModel` (`createRoutedModel`), and `createFallbackModel` with failover guards, cache-preserving sticky routing, and optional `DecisionModel` routing.
+- Agent compaction & delegation: `CacheAwareCompactor` (`createCacheAwareCompactor`, `PRICING_CLIFF_TOKENS`, `resolvePricingCliff`), `agent:compact` stream event, `Agent.asTool()`, `createSubagentTool`, and `createHandoffTool`.
+- MCP `2026-07-28` advanced features: `SubscriptionManager` / `parseSubscriptionFilter` / `listenSubscriptions`, elicitation helpers (`onElicitation`, `createElicitationRequest`, `validateElicitationRequest`/`Result`), and `MCPTaskManager` / `registerTaskTool` / client task APIs (`getTask`, `getTaskResult`, `updateTask`, `cancelTask`, `listTasks`).
+- New ESM subpaths (`./batch`, `./testing`, `./media`, `./realtime`) exported from `package.json` and re-exported from the root entry:
+  - `@webergency-utils/ai/batch`: `BatchRegistry`, `createBatchModel`, `OpenAIBatchAdapter`, `AnthropicBatchAdapter`, `GeminiBatchAdapter`, and `MeteredBatchModel` (`createMeteredBatchModel`, billing under `serviceTier : [ 'batch' ]`).
+  - `@webergency-utils/ai/testing`: `MockLanguageModel` (`createMockModel`), `RecordedLanguageModel` (`createRecordedModel` with secret scrubbing and drift checks), and `runEval` with `exactMatchScorer`, `containsScorer`, `schemaScorer`, and `decisionScorer`.
+  - `@webergency-utils/ai/media`: `createImageModel` and `createSpeechModel` native `fetch` adapters for OpenAI and Gemini.
+  - `@webergency-utils/ai/realtime`: `createRealtimeSession`, `OpenAIRealtimeSession`, and `GeminiLiveSession` with portable `WebSocketLike` factory support.
 
 ### Changed
 
@@ -26,6 +37,7 @@ Versions before 1.0.0 may include breaking changes in minor releases.
 - Metering bills the provider-served model id when present (`ModelResponse.model` / stream chunks), forwards `promptCacheMode`, and learns request→served redirects into `PricingRegistry`.
 - Bumped `@webergency-utils/typechecker` dependency to `^0.12.2`.
 - CI: dropped `macos-latest` from the test matrix and synced `github/codeql-action` to `v4`.
+- Triage & upgrade of Dependabot GitHub Actions (`actions/checkout` `v7.0.1`, `actions/setup-node` `v7.1.0`, `actions/upload-artifact` `v7.0.2`, `github/codeql-action/*` `v4.38.3`, `ossf/scorecard-action` `v2.4.4`) and devDependencies (`eslint` `^10.17.0`, `typescript-eslint` `^8.76.0`, `@arethetypeswrong/cli` `^0.18.6`, `@types/node` `^26.6.12`, `@jazzer.js/core` `^4.0.0`, aligned `vitest` `^3.2.7`).
 
 ### Fixed
 

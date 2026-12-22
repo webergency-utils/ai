@@ -3,9 +3,12 @@ import type { EmbeddingProtocol } from '../core/embeddings.js';
 import type { DecisionModel } from '../core/decision.js';
 import type { ModelConfig } from '../core/types.js';
 import { CapabilityError, ProviderError } from '../core/error.js';
+import { stableStringify } from '../core/stable-json.js';
 import { OpenAIProviderAdapter } from './openai.js';
+import { OpenAIResponsesAdapter } from './openai-responses.js';
 import { AnthropicProviderAdapter } from './anthropic.js';
 import { GeminiProviderAdapter } from './gemini.js';
+import { GeminiInteractionsAdapter } from './gemini-interactions.js';
 import { GroqProviderAdapter } from './groq.js';
 import { OllamaProviderAdapter } from './ollama.js';
 import { DeepSeekProviderAdapter } from './deepseek.js';
@@ -21,9 +24,7 @@ export type ProviderFactory = ( config: ModelConfig ) => LanguageModel;
 
 function configCacheKey( config: ModelConfig ): string
 {
-    const keys = Object.keys( config ).sort();
-
-    return JSON.stringify( config, keys );
+    return stableStringify( config );
 }
 
 export class ModelRegistry
@@ -89,6 +90,11 @@ export class ModelRegistry
     {
         this.register( 'openai', ( config ) => 
         {
+            if( config.api === 'responses' )
+            {
+                return new OpenAIResponsesAdapter( config );
+            }
+
             return new OpenAIProviderAdapter( config );
         } );
 
@@ -99,6 +105,11 @@ export class ModelRegistry
 
         this.register( 'gemini', ( config ) => 
         {
+            if( config.api === 'interactions' )
+            {
+                return new GeminiInteractionsAdapter( config );
+            }
+
             return new GeminiProviderAdapter( config );
         } );
 
@@ -214,7 +225,7 @@ export type DecisionModelConfig = ModelConfig & { decision? : LanguageModelDecis
 
 /**
  * Registry for decision models. `typesafe` (alias `jev`) is the native Jev adapter;
- * `gemini-decision` (or `gemini` with a `gemini-decision*` model id) is the native Gemini `:decide` adapter.
+ * `gemini-decision` (or `gemini` with a `gemini-decision*` model id) is the native Gemini Decisions API adapter (`POST /v1beta/decisions`).
  * Any provider registered in {@link ModelRegistry} is wrapped as a language-model decision model,
  * so swapping Jev for a language model is a configuration change only.
  */

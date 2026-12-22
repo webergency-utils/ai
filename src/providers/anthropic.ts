@@ -477,15 +477,33 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
 
         if( this.config.vendorOptions )
         {
-            Object.assign( payload, this.config.vendorOptions );
+            this.#mergeOptions( payload, this.config.vendorOptions );
         }
 
         if( request.rawOptions )
         {
-            Object.assign( payload, request.rawOptions );
+            this.#mergeOptions( payload, request.rawOptions );
         }
 
         return payload;
+    }
+
+    #mergeOptions( payload: Record<string, unknown>, options: Record<string, unknown> ): void
+    {
+        const existingOutputConfig = payload.output_config;
+        const overrideOutputConfig = options.output_config;
+
+        Object.assign( payload, options );
+
+        if( this.#isPlainObject( existingOutputConfig ) && this.#isPlainObject( overrideOutputConfig ) )
+        {
+            payload.output_config = { ...existingOutputConfig, ...overrideOutputConfig };
+        }
+    }
+
+    #isPlainObject( value: unknown ): value is Record<string, unknown>
+    {
+        return value !== null && typeof value === 'object' && !Array.isArray( value );
     }
 
     /**
