@@ -1,8 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ModelRegistry, createModel } from '../../src/providers/registry.js';
+import { ModelRegistry, DecisionRegistry, createModel } from '../../src/providers/registry.js';
 import { OpenAIProviderAdapter } from '../../src/providers/openai.js';
 import { AnthropicProviderAdapter } from '../../src/providers/anthropic.js';
 import { GeminiProviderAdapter } from '../../src/providers/gemini.js';
+import { GeminiDecisionAdapter } from '../../src/providers/gemini-decision.js';
+import { LanguageModelDecisionAdapter } from '../../src/providers/language-model-decision.js';
 import { GroqProviderAdapter } from '../../src/providers/groq.js';
 import { OllamaProviderAdapter } from '../../src/providers/ollama.js';
 import { DeepSeekProviderAdapter } from '../../src/providers/deepseek.js';
@@ -132,5 +134,34 @@ describe( 'ModelRegistry', () =>
     {
         const model = createModel( { provider : 'openai', model : 'gpt-4o' } );
         expect( model ).toBeInstanceOf( OpenAIProviderAdapter );
+    } );
+} );
+
+describe( 'DecisionRegistry Gemini routing', () => 
+{
+    it( 'resolves gemini-decision provider to GeminiDecisionAdapter', () => 
+    {
+        const registry = new DecisionRegistry();
+        const model = registry.create( { provider : 'gemini-decision', model : 'gemini-decision-1' } );
+
+        expect( model ).toBeInstanceOf( GeminiDecisionAdapter );
+    } );
+
+    it( 'routes gemini provider with gemini-decision* model id to GeminiDecisionAdapter', () => 
+    {
+        const registry = new DecisionRegistry();
+        const lower = registry.create( { provider : 'gemini', model : 'gemini-decision-1' } );
+        const mixed = registry.create( { provider : 'gemini', model : 'Gemini-Decision-2' } );
+
+        expect( lower ).toBeInstanceOf( GeminiDecisionAdapter );
+        expect( mixed ).toBeInstanceOf( GeminiDecisionAdapter );
+    } );
+
+    it( 'keeps gemini chat models on LanguageModelDecisionAdapter', () => 
+    {
+        const registry = new DecisionRegistry();
+        const chat = registry.create( { provider : 'gemini', model : 'gemini-3.8-flash' } );
+
+        expect( chat ).toBeInstanceOf( LanguageModelDecisionAdapter );
     } );
 } );

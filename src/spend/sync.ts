@@ -1,4 +1,100 @@
-import type { ModelPricing, PricingRegistry } from './pricing.js';
+import type { ModelPricing, PricingRegistry, PricingTier } from './pricing.js';
+
+const PROVIDER_PREFIX_MAP: Readonly<Record<string, string>> =
+    {
+        google    : 'gemini',
+        vertex_ai : 'gemini',
+        gemini    : 'gemini',
+        mistralai : 'mistral',
+        mistral   : 'mistral',
+        openai    : 'openai',
+        anthropic : 'anthropic',
+        deepseek  : 'deepseek',
+        groq      : 'groq'
+    };
+
+function toCanonicalPricingKey( rawId: string ): string | undefined
+{
+    const lower = rawId.toLowerCase();
+    const slashIndex = lower.indexOf( '/' );
+
+    if( slashIndex <= 0 ){return undefined;}
+
+    const prefix = lower.slice( 0, slashIndex );
+    const model = lower.slice( slashIndex + 1 );
+
+    if( !model || !Object.hasOwn( PROVIDER_PREFIX_MAP, prefix ) ){return undefined;}
+
+    return `${PROVIDER_PREFIX_MAP[ prefix ]}:${model}`;
+}
+
+function parsePerMillionString( raw?: string ): number | undefined
+{
+    if( raw === undefined || raw === '' ){return undefined;}
+
+    const value = parseFloat( raw );
+
+    return Number.isFinite( value ) ? value * 1_000_000 : undefined;
+}
+
+interface LiteLLMModelSpec
+{
+    input_cost_per_token?                              : number
+    output_cost_per_token?                             : number
+    cache_read_input_token_cost?                       : number
+    cache_creation_input_token_cost?                   : number
+    cache_creation_input_token_cost_above_1hr?         : number
+    output_cost_per_reasoning_token?                   : number
+    input_cost_per_token_above_200k_tokens?            : number
+    output_cost_per_token_above_200k_tokens?           : number
+    cache_read_input_token_cost_above_200k_tokens?     : number
+    cache_creation_input_token_cost_above_200k_tokens? : number
+    input_cost_per_token_above_272k_tokens?            : number
+    output_cost_per_token_above_272k_tokens?           : number
+    cache_read_input_token_cost_above_272k_tokens?     : number
+    cache_creation_input_token_cost_above_272k_tokens? : number
+}
+
+function buildLiteLLMUpperTier( 
+    spec: LiteLLMModelSpec, 
+    suffix: 'above_200k_tokens' | 'above_272k_tokens', 
+    base: ModelPricing 
+): PricingTier | undefined
+{
+    const inputRaw = spec[ `input_cost_per_token_${suffix}` ];
+    const outputRaw = spec[ `output_cost_per_token_${suffix}` ];
+    const cacheReadRaw = spec[ `cache_read_input_token_cost_${suffix}` ];
+    const cacheWriteRaw = spec[ `cache_creation_input_token_cost_${suffix}` ];
+
+    if( 
+        typeof inputRaw !== 'number' 
+        && typeof outputRaw !== 'number' 
+        && typeof cacheReadRaw !== 'number' 
+        && typeof cacheWriteRaw !== 'number' 
+    )
+    {
+        return undefined;
+    }
+
+    const tier: PricingTier =
+        {
+            upToPromptTokens : null,
+            inputPerMillion  : typeof inputRaw === 'number' ? inputRaw * 1_000_000 : base.inputPerMillion,
+            outputPerMillion : typeof outputRaw === 'number' ? outputRaw * 1_000_000 : base.outputPerMillion
+        };
+
+    if( typeof cacheReadRaw === 'number' )
+    {
+        tier.cacheReadPerMillion = cacheReadRaw * 1_000_000;
+    }
+
+    if( typeof cacheWriteRaw === 'number' )
+    {
+        tier.cacheWritePerMillion = cacheWriteRaw * 1_000_000;
+    }
+
+    return tier;
+}
 
 export interface PricingSource
 {
@@ -47,12 +143,15 @@ export class OpenRouterPricingSource implements PricingSource
 
         const body = await response.json() as {
             data?: Array<{
-                id: string
-                pricing?: {
-                    prompt?: string
-                    completion?: string
-                    request?: string
-                    image?: string
+                id       : string
+                pricing? : {
+                    prompt?             : string
+                    completion?         : string
+                    request?            : string
+                    image?              : string
+                    input_cache_read?   : string
+                    input_cache_write?  : string
+                    internal_reasoning? : string
                 }
             }>
         };
@@ -76,8 +175,35 @@ export class OpenRouterPricingSource implements PricingSource
                     outputPerMillion : completionPerToken * 1_000_000
                 };
 
-            // Register canonical identifier (e.g. "openai/gpt-4o")
+            const cacheReadPerMillion = parsePerMillionString( item.pricing.input_cache_read );
+            const cacheWritePerMillion = parsePerMillionString( item.pricing.input_cache_write );
+            const reasoningPerMillion = parsePerMillionString( item.pricing.internal_reasoning );
+
+            if( cacheReadPerMillion !== undefined )
+            {
+                pricing.cacheReadPerMillion = cacheReadPerMillion;
+            }
+
+            if( cacheWritePerMillion !== undefined )
+            {
+                pricing.cacheWritePerMillion = cacheWritePerMillion;
+            }
+
+            if( reasoningPerMillion !== undefined )
+            {
+                pricing.reasoningPerMillion = reasoningPerMillion;
+            }
+
+            // Register raw OpenRouter identifier (e.g. "openai/gpt-4o")
             result[ item.id.toLowerCase() ] = pricing;
+
+            // Register canonical provider:model key so synced rates override DEFAULT_PRICING
+            const canonicalKey = toCanonicalPricingKey( item.id );
+
+            if( canonicalKey )
+            {
+                result[ canonicalKey ] = pricing;
+            }
 
             // Also register short identifier if namespaced (e.g. "gpt-4o")
             const slashIndex = item.id.indexOf( '/' );
@@ -124,13 +250,7 @@ export class LiteLLMPricingSource implements PricingSource
             throw new Error( `Failed to fetch LiteLLM model catalog: ${ response.status } ${ response.statusText }` );
         }
 
-        const data = await response.json() as Record<string, {
-            input_cost_per_token?            : number
-            output_cost_per_token?           : number
-            cache_read_input_token_cost?     : number
-            cache_creation_input_token_cost? : number
-            output_cost_per_reasoning_token? : number
-        }>;
+        const data = await response.json() as Record<string, LiteLLMModelSpec>;
 
         const result: Record<string, ModelPricing> = {};
 
@@ -155,12 +275,62 @@ export class LiteLLMPricingSource implements PricingSource
                 pricing.cacheWritePerMillion = spec.cache_creation_input_token_cost * 1_000_000;
             }
 
+            if( typeof spec.cache_creation_input_token_cost_above_1hr === 'number' )
+            {
+                pricing.cacheWrite1hPerMillion = spec.cache_creation_input_token_cost_above_1hr * 1_000_000;
+            }
+
             if( typeof spec.output_cost_per_reasoning_token === 'number' )
             {
                 pricing.reasoningPerMillion = spec.output_cost_per_reasoning_token * 1_000_000;
             }
 
+            const baseTier = ( upTo: number ): PricingTier =>
+            {
+                const tier: PricingTier =
+                    {
+                        upToPromptTokens : upTo,
+                        inputPerMillion  : pricing.inputPerMillion,
+                        outputPerMillion : pricing.outputPerMillion
+                    };
+
+                if( pricing.cacheReadPerMillion !== undefined )
+                {
+                    tier.cacheReadPerMillion = pricing.cacheReadPerMillion;
+                }
+
+                if( pricing.cacheWritePerMillion !== undefined )
+                {
+                    tier.cacheWritePerMillion = pricing.cacheWritePerMillion;
+                }
+
+                return tier;
+            };
+
+            const above200k = buildLiteLLMUpperTier( spec, 'above_200k_tokens', pricing );
+            const above272k = buildLiteLLMUpperTier( spec, 'above_272k_tokens', pricing );
+
+            if( above200k && above272k )
+            {
+                pricing.tiers = [ baseTier( 200_000 ), { ...above200k, upToPromptTokens : 272_000 }, above272k ];
+            }
+            else if( above200k )
+            {
+                pricing.tiers = [ baseTier( 200_000 ), above200k ];
+            }
+            else if( above272k )
+            {
+                pricing.tiers = [ baseTier( 272_000 ), above272k ];
+            }
+
             result[ model.toLowerCase() ] = pricing;
+
+            const canonicalKey = toCanonicalPricingKey( model );
+
+            if( canonicalKey )
+            {
+                result[ canonicalKey ] = pricing;
+            }
         }
 
         return result;

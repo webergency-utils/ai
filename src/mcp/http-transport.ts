@@ -2,6 +2,7 @@ import { AIError } from '../core/error.js';
 import { parseSSEStream } from '../core/stream.js';
 import { authorizedFetch, type MCPAuthOptions } from './auth.js';
 import { MAX_ERROR_BODY_CHARS, readTruncated } from './http-util.js';
+import { isStatelessProtocolVersion } from './protocol.js';
 import type { JSONRPCMessage, JSONRPCResponse, MCPTransport } from './types.js';
 import { traceparentFromMeta } from '../trace/propagation.js';
 
@@ -46,6 +47,7 @@ export class StreamableHTTPTransport implements MCPTransport
     #errorHandler?          : ( error: Error ) => void;
     #sessionId?             : string;
     #protocolVersion?       : string;
+    #statelessMode = false;
     #listenerAbort?         : AbortController;
     #connected = false;
     #closed = false;
@@ -87,6 +89,22 @@ export class StreamableHTTPTransport implements MCPTransport
         this.#protocolVersion = version;
     }
 
+    public setStatelessMode( enabled: boolean ): void
+    {
+        this.#statelessMode = enabled;
+
+        if( enabled )
+        {
+            this.#sessionId = undefined;
+            this.#listenerAbort?.abort();
+        }
+    }
+
+    #isStateless(): boolean
+    {
+        return this.#statelessMode || isStatelessProtocolVersion( this.#protocolVersion );
+    }
+
     public onMessage( handler: ( message: JSONRPCMessage ) => void ): void
     {
         this.#handler = handler;
@@ -107,7 +125,7 @@ export class StreamableHTTPTransport implements MCPTransport
     {
         const headers: Record<string, string> = { ...extra };
 
-        if( this.#sessionId )
+        if( this.#sessionId && !this.#isStateless() )
         {
             headers['mcp-session-id'] = this.#sessionId;
         }
@@ -115,6 +133,24 @@ export class StreamableHTTPTransport implements MCPTransport
         if( this.#protocolVersion )
         {
             headers['mcp-protocol-version'] = this.#protocolVersion;
+        }
+
+        return headers;
+    }
+
+    /** `Mcp-Method` and optional `Mcp-Name` headers emitted in stateless 2026-07-28 mode. */
+    #methodHeaders( message: JSONRPCMessage ): Record<string, string>
+    {
+        if( !this.#isStateless() || !( 'method' in message ) )
+        {
+            return {};
+        }
+
+        const headers: Record<string, string> = { 'mcp-method' : message.method };
+
+        if( ( message.method === 'tools/call' || message.method === 'prompts/get' ) && typeof message.params?.name === 'string' )
+        {
+            headers['mcp-name'] = message.params.name;
         }
 
         return headers;
@@ -268,7 +304,7 @@ export class StreamableHTTPTransport implements MCPTransport
             }
         }
 
-        if( this.#options.listen && 'method' in message && message.method === 'notifications/initialized' )
+        if( this.#options.listen && !this.#isStateless() && 'method' in message && message.method === 'notifications/initialized' )
         {
             this.#startListener();
         }
@@ -283,7 +319,8 @@ export class StreamableHTTPTransport implements MCPTransport
             { 
                 'content-type' : 'application/json', 
                 accept         : 'application/json, text/event-stream',
-                ...this.#traceHeaders( message )
+                ...this.#traceHeaders( message ),
+                ...this.#methodHeaders( message )
             } 
         );
 
@@ -292,11 +329,11 @@ export class StreamableHTTPTransport implements MCPTransport
             await this.#throwHttpError( response );
         }
 
-        if( 'method' in message && message.method === 'initialize' )
+        if( 'method' in message && message.method === 'initialize' && !this.#isStateless() )
         {
             const sessionId = response.headers.get( 'mcp-session-id' );
 
-            if( sessionId )
+            if( sessionId && !this.#isStateless() )
             {
                 this.#sessionId = sessionId;
             }
@@ -454,7 +491,7 @@ export class StreamableHTTPTransport implements MCPTransport
 
     #startListener(): void
     {
-        if( this.#listenerAbort || this.#closed )
+        if( this.#listenerAbort || this.#closed || this.#isStateless() )
         {
             return;
         }
@@ -564,7 +601,7 @@ export class StreamableHTTPTransport implements MCPTransport
         const sessionId = this.#sessionId;
         this.#sessionId = undefined;
 
-        if( sessionId )
+        if( sessionId && !this.#isStateless() )
         {
             try
             {

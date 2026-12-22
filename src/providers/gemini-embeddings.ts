@@ -4,9 +4,18 @@ import { assertEmbeddingVectors } from '../core/embeddings.js';
 import type { ModelConfig } from '../core/types.js';
 import { ProviderError } from '../core/error.js';
 
+interface GeminiEmbeddingUsage
+{
+    promptTokenCount?       : number
+    totalTokenCount?        : number
+    billableCharacterCount? : number
+    [key: string]           : unknown
+}
+
 interface GeminiEmbeddingResponse
 {
-    embeddings? : Array<{ values? : number[] }>
+    embeddings?    : Array<{ values? : number[] }>
+    usageMetadata? : GeminiEmbeddingUsage
 }
 
 /** Uses `batchEmbedContents` for every call (a batch of one covers the single-input case). */
@@ -54,11 +63,25 @@ export class GeminiEmbeddingAdapter extends BaseEmbeddingAdapter
             throw new ProviderError( this.provider, 'Embeddings response has no embeddings array', 502, data );
         }
 
+        const rawUsage = data.usageMetadata;
+        const hasPrompt = typeof rawUsage?.promptTokenCount === 'number' && Number.isFinite( rawUsage.promptTokenCount );
+        const hasTotal = typeof rawUsage?.totalTokenCount === 'number' && Number.isFinite( rawUsage.totalTokenCount );
+        const usageFields = hasPrompt || hasTotal
+            ? {
+                usage : {
+                    promptTokens     : hasPrompt ? rawUsage!.promptTokenCount! : rawUsage!.totalTokenCount!,
+                    completionTokens : 0,
+                    totalTokens      : hasTotal ? rawUsage!.totalTokenCount! : rawUsage!.promptTokenCount!,
+                    raw              : rawUsage as Record<string, unknown>
+                }
+            }
+            : { usageMissing : true as const };
+
         return {
-            vectors      : assertEmbeddingVectors( this.provider, data.embeddings.map( ( item ) => {return item.values;} ), inputs.length ),
-            model        : this.model,
-            usageMissing : true,
-            raw          : data
+            vectors : assertEmbeddingVectors( this.provider, data.embeddings.map( ( item ) => {return item.values;} ), inputs.length ),
+            model   : this.model,
+            ...usageFields,
+            raw     : data
         };
     }
 }

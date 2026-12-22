@@ -67,12 +67,14 @@ describe( 'AnthropicProviderAdapter', () =>
         expect( res.finishReason ).toBe( 'stop' );
         expect( res.raw ).toEqual( mockResponseData );
         expect( res.usage ).toEqual( {
-            promptTokens            : 400,
-            completionTokens        : 50,
-            totalTokens             : 450,
-            cachedPromptReadTokens  : 1600,
-            cachedPromptWriteTokens : 100,
-            raw                     : mockResponseData.usage
+            promptTokens                      : 400,
+            completionTokens                  : 50,
+            totalTokens                       : 450,
+            cachedPromptReadTokens            : 1600,
+            cachedPromptWriteTokens           : 100,
+            promptTokensInclusiveOfCacheRead  : false,
+            promptTokensInclusiveOfCacheWrite : false,
+            raw                               : mockResponseData.usage
         } );
 
         expect( vi.mocked( fetch ) ).toHaveBeenCalledWith(
@@ -235,5 +237,189 @@ describe( 'AnthropicProviderAdapter', () =>
         expect( finalChunk?.usage?.promptTokens ).toBe( 100 );
         expect( finalChunk?.usage?.completionTokens ).toBe( 30 );
         expect( finalChunk?.usage?.totalTokens ).toBe( 130 );
+    } );
+
+    it( 'captures thinking blocks and signatures in generate() and round-trips them on assistant messages', async () => 
+    {
+        vi.mocked( fetch ).mockResolvedValueOnce( {
+            ok     : true,
+            status : 200,
+            json   : async () => ( {
+                model   : 'claude-sonnet-4-6',
+                content : [
+                    { type : 'thinking', thinking : 'Step 1. ', signature : 'sig_1' },
+                    { type : 'thinking', thinking : 'Step 2.' },
+                    { type : 'text', text : 'Done.' }
+                ],
+                stop_reason : 'end_turn',
+                usage       : { input_tokens : 10, output_tokens : 20 }
+            } )
+        } as unknown as Response );
+
+        const adapter = new AnthropicProviderAdapter( {
+            provider : 'anthropic',
+            model    : 'claude-sonnet-4-6',
+            apiKey   : 'sk-ant-mock-key'
+        } );
+
+        const first = await adapter.generate( {
+            messages : [ { role : 'user', content : 'Think' } ]
+        } );
+
+        expect( first.reasoningContent ).toBe( 'Step 1. Step 2.' );
+        expect( first.providerMetadata ).toEqual( {
+            anthropic : {
+                thinkingBlocks : [
+                    { type : 'thinking', thinking : 'Step 1. ', signature : 'sig_1' },
+                    { type : 'thinking', thinking : 'Step 2.' }
+                ]
+            }
+        } );
+
+        vi.mocked( fetch ).mockResolvedValueOnce( {
+            ok     : true,
+            status : 200,
+            json   : async () => ( {
+                content     : [ { type : 'text', text : 'Continued.' } ],
+                stop_reason : 'end_turn'
+            } )
+        } as unknown as Response );
+
+        await adapter.generate( {
+            messages : [
+                { role : 'user', content : 'Think' },
+                {
+                    role             : 'assistant',
+                    content          : first.content,
+                    providerMetadata : first.providerMetadata,
+                    toolCalls        : [ { id : 'tu_1', name : 'fn', arguments : { x : 1 } } ]
+                },
+                { role : 'tool', toolCallId : 'tu_1', content : 'ok' }
+            ]
+        } );
+
+        const sentBody = JSON.parse( ( vi.mocked( fetch ).mock.calls.at( -1 )![1] as RequestInit ).body as string );
+
+        expect( sentBody.messages[1].content ).toEqual( [
+            { type : 'thinking', thinking : 'Step 1. ', signature : 'sig_1' },
+            { type : 'thinking', thinking : 'Step 2.' },
+            { type : 'text', text : 'Done.' },
+            { type : 'tool_use', id : 'tu_1', name : 'fn', input : { x : 1 } }
+        ] );
+    } );
+
+    it( 'streams thinking_delta and signature_delta and emits thinkingBlocks on terminal chunk', async () => 
+    {
+        const raw = [
+            'event: message_start\ndata: {"type":"message_start","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":5}}}\n\n',
+            'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}\n\n',
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"plan "}}\n\n',
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"now"}}\n\n',
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_"}}\n\n',
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"abc"}}\n\n',
+            'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}\n\n',
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Answer"}}\n\n',
+            'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":12}}\n\n',
+            'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+        ].join( '' );
+
+        const encoder = new TextEncoder();
+
+        vi.mocked( fetch ).mockResolvedValueOnce( {
+            ok     : true,
+            status : 200,
+            body   : new ReadableStream<Uint8Array>( {
+                start( controller )
+                {
+                    controller.enqueue( encoder.encode( raw ) );
+                    controller.close();
+                }
+            } )
+        } as unknown as Response );
+
+        const adapter = new AnthropicProviderAdapter( {
+            provider : 'anthropic',
+            model    : 'claude-sonnet-4-6',
+            apiKey   : 'sk-ant-mock-key'
+        } );
+        const chunks = [];
+
+        for await ( const chunk of adapter.stream( { messages : [ { role : 'user', content : 'Solve' } ] } ) )
+        {
+            chunks.push( chunk );
+        }
+
+        expect( chunks.map( ( c ) => {return c.deltaReasoningContent ?? '';} ).join( '' ) ).toBe( 'plan now' );
+        expect( chunks.map( ( c ) => {return c.deltaContent;} ).join( '' ) ).toBe( 'Answer' );
+
+        const terminal = chunks.at( -1 );
+
+        expect( terminal?.providerMetadata ).toEqual( {
+            anthropic : {
+                thinkingBlocks : [
+                    { type : 'thinking', thinking : 'plan now', signature : 'sig_abc' }
+                ]
+            }
+        } );
+    } );
+
+    it( 'maps reasoningEffort to output_config.effort and adaptive thinking, preserving format and overrides', async () => 
+    {
+        vi.mocked( fetch ).mockImplementation( async () => ( {
+            ok     : true,
+            status : 200,
+            json   : async () => ( {
+                content     : [ { type : 'text', text : '{"ok":true}' } ],
+                stop_reason : 'end_turn'
+            } )
+        } as unknown as Response ) );
+
+        const adapter = new AnthropicProviderAdapter( {
+            provider : 'anthropic',
+            model    : 'claude-sonnet-4-6',
+            apiKey   : 'sk-ant-mock-key'
+        } );
+
+        expect( adapter.capabilities.reasoningEffort ).toBe( true );
+        expect( adapter.capabilities.reasoningContent ).toBe( true );
+        expect( adapter.capabilities.requestCacheControl ).toBe( false );
+
+        await adapter.generate( {
+            messages        : [ { role : 'user', content : 'hi' } ],
+            reasoningEffort : 'high',
+            outputSchema    : { type : 'object', properties : { ok : { type : 'boolean' } }, required : [ 'ok' ] }
+        } );
+
+        const body1 = JSON.parse( ( vi.mocked( fetch ).mock.calls.at( -1 )![1] as RequestInit ).body as string );
+
+        expect( body1.output_config ).toEqual( {
+            effort : 'high',
+            format : {
+                type   : 'json_schema',
+                schema : { type : 'object', properties : { ok : { type : 'boolean' } }, required : [ 'ok' ] }
+            }
+        } );
+        expect( body1.thinking ).toEqual( { type : 'adaptive' } );
+
+        await adapter.generate( {
+            messages        : [ { role : 'user', content : 'hi' } ],
+            reasoningEffort : 'low',
+            rawOptions      : { thinking : { type : 'enabled', budget_tokens : 2048 } }
+        } );
+
+        const body2 = JSON.parse( ( vi.mocked( fetch ).mock.calls.at( -1 )![1] as RequestInit ).body as string );
+
+        expect( body2.output_config ).toEqual( { effort : 'low' } );
+        expect( body2.thinking ).toEqual( { type : 'enabled', budget_tokens : 2048 } );
+
+        await adapter.generate( {
+            messages        : [ { role : 'user', content : 'hi' } ],
+            reasoningEffort : 'off'
+        } );
+
+        const body3 = JSON.parse( ( vi.mocked( fetch ).mock.calls.at( -1 )![1] as RequestInit ).body as string );
+
+        expect( body3.output_config ).toBeUndefined();
+        expect( body3.thinking ).toBeUndefined();
     } );
 } );

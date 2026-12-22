@@ -7,11 +7,12 @@ const RAW_FRAGMENT_LIMIT = 200;
 
 export interface AssembledStream
 {
-    text         : string
-    reasoning    : string
-    toolCalls    : ToolCall[]
-    finishReason?: ModelResponse['finishReason']
-    usage?       : UsageMetrics
+    text              : string
+    reasoning         : string
+    toolCalls         : ToolCall[]
+    finishReason?     : ModelResponse['finishReason']
+    usage?            : UsageMetrics
+    providerMetadata? : Record<string, unknown>
 }
 
 export interface ToolCallAssemblerOptions
@@ -26,9 +27,10 @@ export interface ToolCallAssemblerOptions
 
 interface PartialToolCall
 {
-    id        : string
-    name      : string
-    arguments : string
+    id                : string
+    name              : string
+    arguments         : string
+    providerMetadata? : Record<string, unknown>
 }
 
 function truncate( raw: string ): string
@@ -39,6 +41,35 @@ function truncate( raw: string ): string
 function isPlainObject( value: unknown ): value is Record<string, unknown>
 {
     return value !== null && typeof value === 'object' && !Array.isArray( value );
+}
+
+function mergeProviderMetadata( 
+    target: Record<string, unknown> | undefined, 
+    incoming: Record<string, unknown> | undefined 
+): Record<string, unknown> | undefined
+{
+    if( !incoming )
+    {
+        return target;
+    }
+
+    const merged: Record<string, unknown> = target ? { ...target } : {};
+
+    for( const [ key, value ] of Object.entries( incoming ) )
+    {
+        const existing = merged[ key ];
+
+        if( isPlainObject( existing ) && isPlainObject( value ) )
+        {
+            merged[ key ] = { ...existing, ...value };
+        }
+        else
+        {
+            merged[ key ] = value;
+        }
+    }
+
+    return merged;
 }
 
 /**
@@ -141,6 +172,7 @@ export class ToolCallStreamAssembler
     #reasoning         = '';
     #finishReason?     : ModelResponse['finishReason'];
     #usage?            : UsageMetrics;
+    #providerMetadata? : Record<string, unknown>;
 
     constructor( options: ToolCallAssemblerOptions = {} )
     {
@@ -174,6 +206,11 @@ export class ToolCallStreamAssembler
             this.#usage = chunk.usage;
         }
 
+        if( chunk.providerMetadata )
+        {
+            this.#providerMetadata = mergeProviderMetadata( this.#providerMetadata, chunk.providerMetadata );
+        }
+
         const delta = chunk.deltaToolCall;
 
         if( delta )
@@ -193,6 +230,11 @@ export class ToolCallStreamAssembler
             if( delta.arguments )
             {
                 partial.arguments += delta.arguments;
+            }
+
+            if( delta.providerMetadata )
+            {
+                partial.providerMetadata = mergeProviderMetadata( partial.providerMetadata, delta.providerMetadata );
             }
 
             this.#partials.set( delta.index, partial );
@@ -227,7 +269,8 @@ export class ToolCallStreamAssembler
             assembled.push( {
                 id        : partial.id,
                 name      : partial.name,
-                arguments : parseToolArguments( this.#provider, partial.name, partial.arguments )
+                arguments : parseToolArguments( this.#provider, partial.name, partial.arguments ),
+                ...( partial.providerMetadata !== undefined ? { providerMetadata : partial.providerMetadata } : {} )
             } );
         }
 
@@ -254,7 +297,8 @@ export class ToolCallStreamAssembler
             reasoning    : this.#reasoning,
             toolCalls,
             finishReason : this.#finishReason,
-            usage        : this.#usage
+            usage        : this.#usage,
+            ...( this.#providerMetadata !== undefined ? { providerMetadata : this.#providerMetadata } : {} )
         };
     }
 }
@@ -312,7 +356,12 @@ export async function* finalizeStream(
         terminal.structured = parseStructuredOutput( provider, result.text, options.outputSchema );
     }
 
-    if( terminal.toolCalls || 'structured' in terminal )
+    if( result.providerMetadata !== undefined )
+    {
+        terminal.providerMetadata = result.providerMetadata;
+    }
+
+    if( terminal.toolCalls || 'structured' in terminal || terminal.providerMetadata )
     {
         yield terminal;
     }

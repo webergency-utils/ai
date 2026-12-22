@@ -33,7 +33,7 @@ describe( 'GeminiProviderAdapter', () =>
                     finishReason : 'STOP'
                 }
             ],
-                modelVersion  : 'gemini-2.5-flash',
+                modelVersion : 'gemini-2.5-flash',
                 usageMetadata : 
             {
                 promptTokenCount        : 25,
@@ -69,11 +69,13 @@ describe( 'GeminiProviderAdapter', () =>
         expect( res.finishReason ).toBe( 'stop' );
         expect( res.raw ).toEqual( mockResponseData );
         expect( res.usage ).toEqual( {
-            promptTokens           : 25,
-            completionTokens       : 10,
-            totalTokens            : 35,
-            cachedPromptReadTokens : 5,
-            raw                    : mockResponseData.usageMetadata
+            promptTokens                      : 25,
+            completionTokens                  : 10,
+            totalTokens                       : 35,
+            cachedPromptReadTokens            : 5,
+            promptTokensInclusiveOfCacheRead  : true,
+            promptTokensInclusiveOfCacheWrite : true,
+            raw                               : mockResponseData.usageMetadata
         } );
 
         expect( vi.mocked( fetch ) ).toHaveBeenCalledWith(

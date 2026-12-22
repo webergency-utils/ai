@@ -233,11 +233,11 @@ describe( 'structured output', () =>
     {
         const anthropic = (): AnthropicProviderAdapter => {return new AnthropicProviderAdapter( { provider : 'anthropic', model : 'c', apiKey : 'k' } );};
 
-        it( 'forces a synthetic tool and surfaces its input as structured, hiding the tool call', async () =>
+        it( 'uses native output_config.format and parses structured JSON from text content', async () =>
         {
             vi.mocked( fetch ).mockResolvedValueOnce( jsonResponse( {
-                content     : [ { type : 'tool_use', id : 't', name : 'structured_output', input : { label : 'ok' } } ],
-                stop_reason : 'tool_use'
+                content     : [ { type : 'text', text : '{"label":"ok"}' } ],
+                stop_reason : 'end_turn'
             } ) );
 
             const res = await anthropic().generate( { messages : userMsg, outputSchema : labelSchema } );
@@ -246,39 +246,54 @@ describe( 'structured output', () =>
             expect( res.structured ).toEqual( { label : 'ok' } );
             expect( res.toolCalls ).toBeUndefined();
             expect( res.finishReason ).toBe( 'stop' );
-            expect( body.tool_choice ).toEqual( { type : 'tool', name : 'structured_output' } );
-            expect( body.tools[ 0 ].input_schema ).toEqual( labelSchema );
+            expect( body.output_config ).toEqual( {
+                format : { type : 'json_schema', schema : labelSchema }
+            } );
+            expect( body.tools ).toBeUndefined();
+            expect( body.tool_choice ).toBeUndefined();
         } );
 
-        it( 'rejects combining outputSchema with tools before HTTP', async () =>
+        it( 'allows combining outputSchema with tools in a single request', async () =>
         {
-            await expect( anthropic().generate( {
+            vi.mocked( fetch ).mockResolvedValueOnce( jsonResponse( {
+                content     : [ { type : 'text', text : '{"label":"with-tools"}' } ],
+                stop_reason : 'end_turn'
+            } ) );
+
+            const res = await anthropic().generate( {
                 messages     : userMsg,
                 outputSchema : labelSchema,
                 tools        : [ { name : 'f', description : 'f', parameters : { type : 'object', properties : {} } } ]
-            } ) ).rejects.toBeInstanceOf( InvalidInputError );
-            expect( fetch ).not.toHaveBeenCalled();
+            } );
+            const body = lastBody();
+
+            expect( res.structured ).toEqual( { label : 'with-tools' } );
+            expect( body.output_config ).toEqual( {
+                format : { type : 'json_schema', schema : labelSchema }
+            } );
+            expect( body.tools ).toHaveLength( 1 );
+            expect( body.tools[ 0 ].name ).toBe( 'f' );
         } );
 
-        it( 'validates the tool input against the schema', async () =>
+        it( 'validates the text JSON against the schema', async () =>
         {
             vi.mocked( fetch ).mockResolvedValueOnce( jsonResponse( {
-                content     : [ { type : 'tool_use', id : 't', name : 'structured_output', input : { label : 3 } } ],
-                stop_reason : 'tool_use'
+                content     : [ { type : 'text', text : '{"label":3}' } ],
+                stop_reason : 'end_turn'
             } ) );
 
             await expect( anthropic().generate( { messages : userMsg, outputSchema : labelSchema, retry : false } ) )
                 .rejects.toBeInstanceOf( InvalidInputError );
         } );
 
-        it( 'stream turns the synthetic tool deltas into text and yields structured at the end', async () =>
+        it( 'stream parses text deltas and yields structured on the terminal chunk', async () =>
         {
             vi.mocked( fetch ).mockResolvedValueOnce( sseResponse( [
                 'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":1}}}\n\n',
-                'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"structured_output"}}\n\n',
-                'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"label\\":"}}\n\n',
-                'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\\"yes\\"}"}}\n\n',
-                'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":3}}\n\n',
+                'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+                'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"{\\"label\\":"}}\n\n',
+                'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\\"yes\\"}"}}\n\n',
+                'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}\n\n',
                 'event: message_stop\ndata: {"type":"message_stop"}\n\n'
             ] ) );
 

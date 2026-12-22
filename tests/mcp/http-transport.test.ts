@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { MCPClient, StreamableHTTPTransport, LATEST_PROTOCOL_VERSION } from '../../src/mcp/index.js';
+import { MCPClient, StreamableHTTPTransport, LEGACY_LATEST_PROTOCOL_VERSION } from '../../src/mcp/index.js';
 import type { JSONRPCMessage } from '../../src/mcp/types.js';
 import { jsonResponse, sseResponse, chunkedStream, streamResponse } from '../helpers/http.js';
 
@@ -124,7 +124,7 @@ describe( 'StreamableHTTPTransport JSON responses (R5, R6)', () =>
         expect( init.headers.get( 'mcp-protocol-version' ) ).toBeNull();
         expect( init.headers.get( 'accept' ) ).toBe( 'application/json, text/event-stream' );
         expect( init.headers.get( 'content-type' ) ).toBe( 'application/json' );
-        expect( init.body?.params?.protocolVersion ).toBe( LATEST_PROTOCOL_VERSION );
+        expect( init.body?.params?.protocolVersion ).toBe( LEGACY_LATEST_PROTOCOL_VERSION );
 
         for( const later of [ initialized, list ] )
         {

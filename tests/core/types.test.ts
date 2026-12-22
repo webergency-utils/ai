@@ -36,6 +36,43 @@ class StubAdapter extends BaseProviderAdapter
         this.assertRequestSupported( request );
         yield { deltaContent : '' };
     }
+
+    public inspectResolved( request: ModelRequest )
+    {
+        return {
+            promptCache     : this.resolvePromptCache( request ),
+            reasoningEffort : this.resolveReasoningEffort( request ),
+            store           : this.resolveStore( request )
+        };
+    }
+}
+
+class CapableStubAdapter extends StubAdapter
+{
+    protected override get defaultCapabilities()
+    {
+        return {
+            ...NO_CAPABILITIES,
+            promptCacheControl  : true,
+            requestCacheControl : true,
+            reasoningEffort     : true
+        };
+    }
+
+    protected override get supportsPromptCacheKey(): boolean
+    {
+        return true;
+    }
+
+    protected override get supportsRequestCacheControl(): boolean
+    {
+        return true;
+    }
+
+    protected override get supportsReasoningEffort(): boolean
+    {
+        return true;
+    }
 }
 
 describe( 'LanguageModel contract', () =>
@@ -142,9 +179,79 @@ describe( 'LanguageModel contract', () =>
             content          : '',
             reasoningContent : 'step plan',
             cacheControl     : { type : 'ephemeral', ttl : '1h' },
-            toolCalls        : [ { id : 'a', name : 't', arguments : { q : 1 } } ]
+            providerMetadata : { gemini : { thoughtSignature : 'sig' } },
+            toolCalls        : [ { id : 'a', name : 't', arguments : { q : 1 }, providerMetadata : { gemini : { callSig : 'c' } } } ]
         };
 
         expect( JSON.parse( JSON.stringify( message ) ) ).toEqual( message );
+    } );
+
+    it( 'merges promptCache, reasoningEffort, and store across config, request, and legacy key', () =>
+    {
+        const empty = new StubAdapter( { provider : 'stub', model : 'm' } );
+
+        expect( empty.inspectResolved( { messages : [ { role : 'user', content : 'hi' } ] } ) ).toEqual( {
+            promptCache     : undefined,
+            reasoningEffort : undefined,
+            store           : undefined
+        } );
+
+        const configured = new CapableStubAdapter( {
+            provider        : 'stub',
+            model           : 'm',
+            promptCache     : { mode : 'auto', key : 'cfg-key', retention : '1h' },
+            reasoningEffort : 'low',
+            store           : true
+        } );
+
+        expect( configured.inspectResolved( { messages : [ { role : 'user', content : 'hi' } ] } ) ).toEqual( {
+            promptCache     : { mode : 'auto', key : 'cfg-key', retention : '1h' },
+            reasoningEffort : 'low',
+            store           : true
+        } );
+
+        expect( configured.inspectResolved( {
+            messages        : [ { role : 'user', content : 'hi' } ],
+            promptCache     : 'off',
+            promptCacheKey  : 'legacy-key',
+            reasoningEffort : 'high',
+            store           : false
+        } ) ).toEqual( {
+            promptCache     : { mode : 'off', key : 'legacy-key', retention : '1h' },
+            reasoningEffort : 'high',
+            store           : false
+        } );
+
+        expect( configured.inspectResolved( {
+            messages       : [ { role : 'user', content : 'hi' } ],
+            promptCache    : { key : 'obj-key' },
+            promptCacheKey : 'legacy-key'
+        } ).promptCache ).toEqual( { mode : 'auto', key : 'obj-key', retention : '1h' } );
+    } );
+
+    it( 'gates promptCache (mode, retention, key) and reasoningEffort by capabilities', async () =>
+    {
+        const unsupported = new StubAdapter( { provider : 'stub', model : 'm' } );
+        const user = [ { role : 'user' as const, content : 'hi' } ];
+
+        await expect( unsupported.generate( { messages : user, promptCache : 'off' } ) )
+            .rejects.toThrow( /requestCacheControl/ );
+        await expect( unsupported.generate( { messages : user, promptCache : { retention : '1h' } } ) )
+            .rejects.toThrow( /requestCacheControl/ );
+        await expect( unsupported.generate( { messages : user, promptCache : { key : 'k' } } ) )
+            .rejects.toThrow( /promptCacheControl/ );
+        await expect( unsupported.generate( { messages : user, promptCacheKey : 'k' } ) )
+            .rejects.toThrow( /promptCacheControl/ );
+        await expect( unsupported.generate( { messages : user, reasoningEffort : 'high' } ) )
+            .rejects.toThrow( /reasoningEffort/ );
+
+        const supported = new CapableStubAdapter( { provider : 'stub', model : 'm' } );
+
+        await expect( supported.generate( {
+            messages        : user,
+            promptCache     : { mode : 'auto', key : 'k', retention : '30m' },
+            reasoningEffort : 'medium',
+            store           : false
+        } ) ).resolves.toMatchObject( { role : 'assistant' } );
     } );
 } );

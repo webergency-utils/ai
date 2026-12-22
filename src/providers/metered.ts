@@ -1,5 +1,5 @@
 import { getCapabilities, type LanguageModel } from '../core/protocol.js';
-import type { ModelCapabilities, ModelRequest, ModelResponse, ModelStreamChunk } from '../core/types.js';
+import type { ModelCapabilities, ModelRequest, ModelResponse, ModelStreamChunk, PromptCacheConfig, PromptCacheMode } from '../core/types.js';
 import type { DecisionModel, DecisionQuestions, DecisionRequest, DecisionResponse } from '../core/decision.js';
 import type { EmbeddingOptions, EmbeddingProtocol, EmbeddingResponse } from '../core/embeddings.js';
 import type { SpendTracker } from '../spend/tracker.js';
@@ -89,6 +89,20 @@ async function openCallSpan(
     };
 }
 
+function extractPromptCacheMode( config?: PromptCacheConfig ): PromptCacheMode | undefined
+{
+    if( config === undefined ){return undefined;}
+
+    return typeof config === 'string' ? config : config.mode;
+}
+
+function resolvePromptCacheMode( request: ModelRequest, inner: LanguageModel ): PromptCacheMode | undefined
+{
+    const innerConfig = ( inner as { config? : { promptCache? : PromptCacheConfig } } ).config?.promptCache;
+
+    return extractPromptCacheMode( request.promptCache ) ?? extractPromptCacheMode( innerConfig );
+}
+
 /**
  * Metering wrapper around LanguageModel (KTD2).
  * Pre-checks model budgets / unpriced caps, records usage or gaps, observes retries.
@@ -146,7 +160,7 @@ export class MeteredModel implements LanguageModel
 
             const response = await this.#inner.generate( this.#withAttemptObserver( request, call.span ) );
 
-            this.#recordResponse( response, call.span );
+            this.#recordResponse( response, call.span, resolvePromptCacheMode( request, this.#inner ) );
             this.#tagResponse( call.span, request, response.finishReason, response.usage, response.model );
             this.#captureOutput( call.span, response.content, response.toolCalls, response.finishReason );
             await call.close();
@@ -225,7 +239,7 @@ export class MeteredModel implements LanguageModel
 
             if( usage )
             {
-                this.#recordUsage( usage, call.span, servedModel );
+                this.#recordUsage( usage, call.span, servedModel, resolvePromptCacheMode( request, this.#inner ) );
             }
             else
             {
@@ -331,7 +345,7 @@ export class MeteredModel implements LanguageModel
         };
     }
 
-    #recordResponse( response: ModelResponse, span?: Span ): void
+    #recordResponse( response: ModelResponse, span?: Span, promptCacheMode?: PromptCacheMode ): void
     {
         if( response.usageMissing || !response.usage )
         {
@@ -346,10 +360,15 @@ export class MeteredModel implements LanguageModel
             return;
         }
 
-        this.#recordUsage( response.usage, span, response.model );
+        this.#recordUsage( response.usage, span, response.model, promptCacheMode );
     }
 
-    #recordUsage( usage: NonNullable<ModelResponse['usage']>, span?: Span, servedModel?: string ): void
+    #recordUsage( 
+        usage: NonNullable<ModelResponse['usage']>, 
+        span?: Span, 
+        servedModel?: string, 
+        promptCacheMode?: PromptCacheMode 
+    ): void
     {
         const billedModel = servedModel && servedModel.length > 0 ? servedModel : this.model;
 
@@ -357,7 +376,8 @@ export class MeteredModel implements LanguageModel
 
         const details = this.#tracker.record( billedModel, usage, {
             provider : this.provider,
-            baseUrl  : this.#baseUrl
+            baseUrl  : this.#baseUrl,
+            ...( promptCacheMode !== undefined ? { promptCacheMode } : {} )
         } );
 
         if( span )

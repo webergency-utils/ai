@@ -41,10 +41,10 @@ else
 
             console.info( JSON.stringify( {
                 requested,
-                responseModel : response.model,
+                responseModel   : response.model,
                 rawModelVersion : raw?.modelVersion,
-                finishReason  : response.finishReason,
-                usage         : response.usage
+                finishReason    : response.finishReason,
+                usage           : response.usage
             }, null, 2 ) );
 
             expect( response.content.length ).toBeGreaterThan( 0 );

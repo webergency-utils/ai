@@ -11,7 +11,7 @@ import type {
 } from '../core/types.js';
 import { toJsonSchema } from '../core/schema.js';
 import { isStrictCompatible, resolveOutputMode, schemaInstruction } from '../core/structured-output.js';
-import { ProviderError } from '../core/error.js';
+import { CapabilityError, ProviderError } from '../core/error.js';
 import { assertAttachmentRole, toOpenAIParts } from '../core/multimodal.js';
 import { parseToolArguments } from '../core/tool-stream.js';
 import { parseSSEStream, createStreamChunk } from '../core/stream.js';
@@ -55,11 +55,13 @@ interface RawOpenAIUsage
     prompt_tokens?: number
     completion_tokens?: number
     total_tokens?: number
+    cost?: number
     completion_tokens_details?: {
         reasoning_tokens?: number
     }
     prompt_tokens_details?: {
         cached_tokens?: number
+        cache_write_tokens?: number
     }
     [key: string]: unknown
 }
@@ -67,6 +69,7 @@ interface RawOpenAIUsage
 interface OpenAIResponse
 {
     model?: string
+    service_tier?: string
     choices?: OpenAIChoice[]
     usage?: RawOpenAIUsage
 }
@@ -89,17 +92,48 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
     protected override get defaultCapabilities(): ModelCapabilities
     {
         return {
-            structuredOutput   : true,
-            embeddings         : true,
-            reasoningContent   : true,
-            promptCacheControl : true,
-            multimodal         : { image : true, audio : true, video : false, document : true }
+            structuredOutput    : true,
+            embeddings          : true,
+            reasoningContent    : true,
+            reasoningEffort     : true,
+            promptCacheControl  : true,
+            requestCacheControl : true,
+            multimodal          : { image : true, audio : true, video : false, document : true }
         };
     }
 
     protected override get supportsPromptCacheKey(): boolean
     {
         return true;
+    }
+
+    protected override get supportsRequestCacheControl(): boolean
+    {
+        return true;
+    }
+
+    protected override get supportsReasoningEffort(): boolean
+    {
+        return true;
+    }
+
+    protected get maxTokensField(): 'max_tokens' | 'max_completion_tokens'
+    {
+        return /^(?:o\d|gpt-5|gpt-6)/i.test( this.model ) ? 'max_completion_tokens' : 'max_tokens';
+    }
+
+    protected override assertRequestSupported( request: ModelRequest ): void
+    {
+        super.assertRequestSupported( request );
+
+        if( this.resolvePromptCache( request )?.mode === 'off' )
+        {
+            throw new CapabilityError( 
+                this.provider, 
+                'requestCacheControl', 
+                'OpenAI does not support disabling prompt caching via mode \'off\'' 
+            );
+        }
     }
 
     public async generate( request: ModelRequest ): Promise<ModelResponse>
@@ -128,7 +162,7 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
         const message = choice?.message;
 
         const toolCalls = this.parseToolCalls( message?.tool_calls );
-        const usage = this.parseUsage( data.usage );
+        const usage = this.parseUsage( data.usage, typeof data.service_tier === 'string' ? data.service_tier : undefined );
         const finishReason = this.mapFinishReason( choice?.finish_reason );
 
         const reasoning = message?.reasoning_content ?? message?.reasoning;
@@ -203,7 +237,9 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
             const deltaContent = delta?.content ?? '';
             const deltaReasoning = delta?.reasoning_content ?? delta?.reasoning ?? undefined;
             const finishReason = this.mapFinishReason( choice?.finish_reason );
-            const usage = chunkData.usage ? this.parseUsage( chunkData.usage ) : undefined;
+            const usage = chunkData.usage
+                ? this.parseUsage( chunkData.usage, typeof chunkData.service_tier === 'string' ? chunkData.service_tier : undefined )
+                : undefined;
             const model = typeof chunkData.model === 'string' ? chunkData.model : undefined;
 
             // Yield one chunk per tool-call delta so multi-tool streams are preserved (R11).
@@ -278,7 +314,7 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
 
         if( maxTokens !== undefined )
         {
-            payload.max_tokens = maxTokens;
+            payload[ this.maxTokensField ] = maxTokens;
         }
 
         if( this.config.topP !== undefined )
@@ -288,9 +324,30 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
 
         this.applyStructuredOutput( request, payload, messages );
 
-        if( request.promptCacheKey )
+        const promptCache = this.resolvePromptCache( request );
+
+        if( promptCache?.key )
         {
-            payload.prompt_cache_key = request.promptCacheKey;
+            payload.prompt_cache_key = promptCache.key;
+        }
+
+        if( promptCache?.retention )
+        {
+            payload.prompt_cache_retention = promptCache.retention;
+        }
+
+        const effort = this.resolveReasoningEffort( request );
+
+        if( effort && effort !== 'off' )
+        {
+            payload.reasoning_effort = effort;
+        }
+
+        const store = this.resolveStore( request );
+
+        if( store !== undefined )
+        {
+            payload.store = store;
         }
 
         if( request.tools && request.tools.length > 0 )
@@ -498,21 +555,44 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
         return parsed;
     }
 
-    protected parseUsage( rawUsage?: RawOpenAIUsage ): UsageMetrics | undefined
+    protected parseUsage( rawUsage?: RawOpenAIUsage, serviceTier?: string ): UsageMetrics | undefined
     {
         if( !rawUsage )
         {
             return undefined;
         }
 
-        return {
-            promptTokens           : rawUsage.prompt_tokens ?? 0,
-            completionTokens       : rawUsage.completion_tokens ?? 0,
-            totalTokens            : rawUsage.total_tokens ?? 0,
-            reasoningTokens        : rawUsage.completion_tokens_details?.reasoning_tokens,
-            cachedPromptReadTokens : rawUsage.prompt_tokens_details?.cached_tokens,
-            raw                    : rawUsage
-        };
+        const reportedCostUSD = typeof rawUsage.cost === 'number' && Number.isFinite( rawUsage.cost ) && rawUsage.cost >= 0
+            ? rawUsage.cost
+            : undefined;
+        const resolvedServiceTier = typeof serviceTier === 'string' && serviceTier.length > 0
+            ? serviceTier
+            : undefined;
+
+        const usage: UsageMetrics = 
+            {
+                promptTokens                      : rawUsage.prompt_tokens ?? 0,
+                completionTokens                  : rawUsage.completion_tokens ?? 0,
+                totalTokens                       : rawUsage.total_tokens ?? 0,
+                reasoningTokens                   : rawUsage.completion_tokens_details?.reasoning_tokens,
+                cachedPromptReadTokens            : rawUsage.prompt_tokens_details?.cached_tokens,
+                cachedPromptWriteTokens           : rawUsage.prompt_tokens_details?.cache_write_tokens,
+                promptTokensInclusiveOfCacheRead  : true,
+                promptTokensInclusiveOfCacheWrite : true,
+                raw                               : rawUsage
+            };
+
+        if( reportedCostUSD !== undefined )
+        {
+            usage.reportedCostUSD = reportedCostUSD;
+        }
+
+        if( resolvedServiceTier !== undefined )
+        {
+            usage.serviceTier = resolvedServiceTier;
+        }
+
+        return usage;
     }
 
     protected mapFinishReason( reason?: string ): ModelResponse['finishReason']

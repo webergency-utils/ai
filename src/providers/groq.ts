@@ -21,15 +21,32 @@ export class GroqProviderAdapter extends OpenAIProviderAdapter
     protected override get defaultCapabilities(): ModelCapabilities
     {
         return {
-            structuredOutput   : true,
-            embeddings         : false,
-            reasoningContent   : true,
-            promptCacheControl : false,
-            multimodal         : { image : true, audio : false, video : false, document : false }
+            structuredOutput    : true,
+            embeddings          : false,
+            reasoningContent    : true,
+            reasoningEffort     : false,
+            promptCacheControl  : false,
+            requestCacheControl : false,
+            multimodal          : { image : true, audio : false, video : false, document : false }
         };
     }
 
+    protected override get maxTokensField(): 'max_tokens'
+    {
+        return 'max_tokens';
+    }
+
     protected override get supportsPromptCacheKey(): boolean
+    {
+        return false;
+    }
+
+    protected override get supportsRequestCacheControl(): boolean
+    {
+        return false;
+    }
+
+    protected override get supportsReasoningEffort(): boolean
     {
         return false;
     }

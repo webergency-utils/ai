@@ -5,13 +5,13 @@ const yes = ( value ) => ( value ? 'yes' : '-' );
 
 /**
  * Render the provider capability table from adapter `capabilities` flags.
- * @param {Record<string, { structuredOutput: boolean, embeddings: boolean, reasoningContent: boolean, promptCacheControl: boolean, multimodal: Record<string, boolean> }>} byProvider
+ * @param {Record<string, { structuredOutput: boolean, embeddings: boolean, reasoningContent: boolean, reasoningEffort?: boolean, promptCacheControl: boolean, requestCacheControl?: boolean, multimodal: Record<string, boolean> }>} byProvider
  */
 export function renderCapabilityTable( byProvider )
 {
-    const header = [ 'Provider', 'Structured output', 'Reasoning content', 'Prompt cache', 'Embeddings', 'Image', 'Audio', 'Video', 'Document' ];
+    const header = [ 'Provider', 'Structured output', 'Reasoning content', 'Reasoning effort', 'Prompt cache', 'Request cache', 'Embeddings', 'Image', 'Audio', 'Video', 'Document' ];
     const rows = Object.entries( byProvider ).map( ( [ provider, c ] ) =>
-        [ `\`${ provider }\``, yes( c.structuredOutput ), yes( c.reasoningContent ), yes( c.promptCacheControl ), yes( c.embeddings ), yes( c.multimodal.image ), yes( c.multimodal.audio ), yes( c.multimodal.video ), yes( c.multimodal.document ) ] );
+        [ `\`${ provider }\``, yes( c.structuredOutput ), yes( c.reasoningContent ), yes( c.reasoningEffort ), yes( c.promptCacheControl ), yes( c.requestCacheControl ), yes( c.embeddings ), yes( c.multimodal.image ), yes( c.multimodal.audio ), yes( c.multimodal.video ), yes( c.multimodal.document ) ] );
 
     return [ header, header.map( () => '---' ), ...rows ].map( ( cells ) => `| ${ cells.join( ' | ' ) } |` ).join( '\n' );
 }

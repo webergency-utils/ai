@@ -16,11 +16,13 @@ export type ModelProtocol = LanguageModel;
 
 export const NO_CAPABILITIES: ModelCapabilities = Object.freeze(
     {
-        structuredOutput   : false,
-        embeddings         : false,
-        reasoningContent   : false,
-        promptCacheControl : false,
-        multimodal         : Object.freeze( { image : false, audio : false, video : false, document : false } )
+        structuredOutput    : false,
+        embeddings          : false,
+        reasoningContent    : false,
+        promptCacheControl  : false,
+        requestCacheControl : false,
+        reasoningEffort     : false,
+        multimodal          : Object.freeze( { image : false, audio : false, video : false, document : false } )
     } ) as ModelCapabilities;
 
 export function getCapabilities( model: LanguageModel ): ModelCapabilities

@@ -157,6 +157,14 @@ export interface MCPGetPromptResult
     messages     : MCPPromptMessage[]
 }
 
+export interface MCPDiscoverResult
+{
+    protocolVersions : string[]
+    capabilities     : MCPServerCapabilities
+    serverInfo?      : MCPImplementationInfo
+    instructions?    : string
+}
+
 export interface MCPTransport
 {
     connect(): Promise<void>
@@ -167,6 +175,8 @@ export interface MCPTransport
     onClose?( handler: ( error?: Error ) => void ): void
     /** Optional: non-fatal / out-of-band transport failures that have no request to reject (R13). */
     onError?( handler: ( error: Error ) => void ): void
-    /** Optional: called after `initialize` with the negotiated version (HTTP sends it as `MCP-Protocol-Version`). */
+    /** Optional: called after `initialize` or `server/discover` with the negotiated version (HTTP sends it as `MCP-Protocol-Version`). */
     setProtocolVersion?( version: string ): void
+    /** Optional: toggles stateless MCP mode (suppresses session headers, listener GET, and close DELETE). */
+    setStatelessMode?( enabled: boolean ): void
 }

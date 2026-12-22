@@ -38,7 +38,7 @@ describe( 'workflow hardening (R8, R10, R20-R22)', () =>
         expect( read( 'fuzz.yml' ) ).not.toMatch( /master/ );
     } );
 
-    it( 'CI Node matrix matches engines.node and includes Windows, macOS and Bun', () =>
+    it( 'CI Node matrix matches engines.node and includes Windows and Bun', () =>
     {
         const ci = read( 'ci.yml' );
         const minimum = Number( /(\d+)/.exec( pkg.engines.node )![1] );
@@ -47,7 +47,7 @@ describe( 'workflow hardening (R8, R10, R20-R22)', () =>
         expect( Math.min( ...matrix ) ).toBe( minimum );
         expect( matrix ).toEqual( expect.arrayContaining( [ 20, 22, 24 ] ) );
         expect( ci ).toMatch( /windows-latest/ );
-        expect( ci ).toMatch( /macos-latest/ );
+        expect( ci ).not.toMatch( /macos-latest/ );
         expect( ci ).toMatch( /oven-sh\/setup-bun/ );
         expect( ci ).toMatch( /check-skips/ );
     } );

@@ -15,8 +15,6 @@ import { toAnthropicBlocks } from '../core/multimodal.js';
 import { parseToolArguments } from '../core/tool-stream.js';
 import { parseSSEStream, createStreamChunk } from '../core/stream.js';
 
-const STRUCTURED_TOOL_NAME = 'structured_output';
-
 interface RawAnthropicUsage
 {
     input_tokens?: number
@@ -31,9 +29,17 @@ interface RawAnthropicContentBlock
     type: 'text' | 'tool_use' | 'thinking'
     text?: string
     thinking?: string
+    signature?: string
     id?: string
     name?: string
     input?: Record<string, unknown>
+}
+
+interface AnthropicThinkingBlock
+{
+    type: 'thinking'
+    thinking: string
+    signature?: string
 }
 
 interface RawAnthropicResponse
@@ -60,15 +66,22 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
     protected override get defaultCapabilities(): ModelCapabilities
     {
         return {
-            structuredOutput   : true,
-            embeddings         : false,
-            reasoningContent   : false,
-            promptCacheControl : true,
-            multimodal         : { image : true, audio : false, video : false, document : true }
+            structuredOutput    : true,
+            embeddings          : false,
+            reasoningContent    : true,
+            reasoningEffort     : true,
+            promptCacheControl  : true,
+            requestCacheControl : false,
+            multimodal          : { image : true, audio : false, video : false, document : true }
         };
     }
 
     protected override get supportsMessageCacheControl(): boolean
+    {
+        return true;
+    }
+
+    protected override get supportsReasoningEffort(): boolean
     {
         return true;
     }
@@ -85,34 +98,44 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
             url  : `${this.#baseUrl}/v1/messages`,
             init : {
                 method  : 'POST',
-                headers : {
-                    'Content-Type'      : 'application/json',
-                    'x-api-key'         : apiKey,
-                    'anthropic-version' : '2023-06-01',
-                    'anthropic-beta'    : this.betaHeader( request )
-                },
-                body : JSON.stringify( payload )
+                headers : this.#buildHeaders( apiKey, request ),
+                body    : JSON.stringify( payload )
             },
             ...transport
         } );
 
         const data = await response.json() as RawAnthropicResponse;
         let content = '';
+        let reasoningContent = '';
+        const thinkingBlocks: AnthropicThinkingBlock[] = [];
         const toolCalls: ToolCall[] = [];
-        let structuredTool = false;
 
         if( data.content && Array.isArray( data.content ) )
         {
             for( const block of data.content )
             {
-                if( block.type === 'text' && block.text )
+                if( block.type === 'thinking' )
+                {
+                    const thinking = block.thinking ?? '';
+
+                    reasoningContent += thinking;
+
+                    const entry: AnthropicThinkingBlock = 
+                        {
+                            type : 'thinking',
+                            thinking
+                        };
+
+                    if( block.signature !== undefined )
+                    {
+                        entry.signature = block.signature;
+                    }
+
+                    thinkingBlocks.push( entry );
+                }
+                else if( block.type === 'text' && block.text )
                 {
                     content += block.text;
-                }
-                else if( block.type === 'tool_use' && request.outputSchema && block.name === STRUCTURED_TOOL_NAME )
-                {
-                    structuredTool = true;
-                    content += JSON.stringify( block.input ?? null );
                 }
                 else if( block.type === 'tool_use' )
                 {
@@ -128,18 +151,19 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
             }
         }
 
-        const mappedReason = this.mapFinishReason( data.stop_reason );
-        const finishReason = structuredTool && mappedReason === 'tool_calls' ? 'stop' : mappedReason;
+        const finishReason = this.mapFinishReason( data.stop_reason );
         const usage = this.parseUsage( data.usage );
 
         return this.withStructured( request, {
             content,
-            role      : 'assistant',
-            toolCalls : toolCalls.length > 0 ? toolCalls : undefined,
+            role             : 'assistant',
+            toolCalls        : toolCalls.length > 0 ? toolCalls : undefined,
+            reasoningContent : reasoningContent ? reasoningContent : undefined,
+            providerMetadata : thinkingBlocks.length > 0 ? { anthropic : { thinkingBlocks } } : undefined,
             usage,
-            model     : typeof data.model === 'string' ? data.model : undefined,
+            model            : typeof data.model === 'string' ? data.model : undefined,
             finishReason,
-            raw       : data
+            raw              : data
         } );
     }
 
@@ -160,13 +184,8 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
             url  : `${this.#baseUrl}/v1/messages`,
             init : {
                 method  : 'POST',
-                headers : {
-                    'Content-Type'      : 'application/json',
-                    'x-api-key'         : apiKey,
-                    'anthropic-version' : '2023-06-01',
-                    'anthropic-beta'    : this.betaHeader( request )
-                },
-                body : JSON.stringify( payload )
+                headers : this.#buildHeaders( apiKey, request ),
+                body    : JSON.stringify( payload )
             },
             stream : true,
             ...transport
@@ -179,7 +198,7 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
 
         let accumulatedUsage: RawAnthropicUsage = {};
         const activeToolCalls = new Map<number, { id: string, name: string }>();
-        const structuredBlocks = new Set<number>();
+        const thinkingBlocks = new Map<number, AnthropicThinkingBlock>();
         let sawMessageStop = false;
         let servedModel: string | undefined;
 
@@ -252,9 +271,25 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
                 const block = eventData.content_block as RawAnthropicContentBlock | undefined;
                 const index = ( eventData.index as number ) ?? 0;
 
-                if( block?.type === 'tool_use' && request.outputSchema && block.name === STRUCTURED_TOOL_NAME )
+                if( block?.type === 'thinking' )
                 {
-                    structuredBlocks.add( index );
+                    const entry: AnthropicThinkingBlock = 
+                        {
+                            type     : 'thinking',
+                            thinking : block.thinking ?? ''
+                        };
+
+                    if( block.signature !== undefined )
+                    {
+                        entry.signature = block.signature;
+                    }
+
+                    thinkingBlocks.set( index, entry );
+
+                    if( entry.thinking )
+                    {
+                        yield createStreamChunk( '', { deltaReasoningContent : entry.thinking, raw : eventData } );
+                    }
                 }
                 else if( block?.type === 'tool_use' )
                 {
@@ -283,9 +318,19 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
                 {
                     yield createStreamChunk( delta.text, { raw : eventData } );
                 }
-                else if( delta?.type === 'input_json_delta' && typeof delta.partial_json === 'string' && structuredBlocks.has( index ) )
+                else if( delta?.type === 'thinking_delta' && typeof delta.thinking === 'string' )
                 {
-                    yield createStreamChunk( delta.partial_json, { raw : eventData } );
+                    const entry = thinkingBlocks.get( index ) ?? { type : 'thinking' as const, thinking : '' };
+                    entry.thinking += delta.thinking;
+                    thinkingBlocks.set( index, entry );
+
+                    yield createStreamChunk( '', { deltaReasoningContent : delta.thinking, raw : eventData } );
+                }
+                else if( delta?.type === 'signature_delta' && typeof delta.signature === 'string' )
+                {
+                    const entry = thinkingBlocks.get( index ) ?? { type : 'thinking' as const, thinking : '' };
+                    entry.signature = ( entry.signature ?? '' ) + delta.signature;
+                    thinkingBlocks.set( index, entry );
                 }
                 else if( delta?.type === 'input_json_delta' && typeof delta.partial_json === 'string' )
                 {
@@ -316,14 +361,17 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
                     accumulatedUsage = { ...accumulatedUsage, ...( eventData.usage as RawAnthropicUsage ) };
                 }
 
-                const mapped = this.mapFinishReason( stopReason );
+                const orderedThinking = Array.from( thinkingBlocks.entries() )
+                    .sort( ( a, b ) => {return a[0] - b[0];} )
+                    .map( ( pair ) => {return pair[1];} );
 
                 yield createStreamChunk( '', 
                     {
-                        finishReason : structuredBlocks.size > 0 && mapped === 'tool_calls' ? 'stop' : mapped,
-                        usage        : this.parseUsage( accumulatedUsage ),
-                        model        : servedModel,
-                        raw          : eventData
+                        finishReason     : this.mapFinishReason( stopReason ),
+                        usage            : this.parseUsage( accumulatedUsage ),
+                        model            : servedModel,
+                        providerMetadata : orderedThinking.length > 0 ? { anthropic : { thinkingBlocks : orderedThinking } } : undefined,
+                        raw              : eventData
                     } );
                 continue;
             }
@@ -379,7 +427,8 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
         {
             this.applyStructuredOutput( request, payload );
         }
-        else if( request.tools && request.tools.length > 0 )
+
+        if( request.tools && request.tools.length > 0 )
         {
             payload.tools = request.tools.map( ( tool ) => 
             {
@@ -407,6 +456,25 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
             }
         }
 
+        const effort = this.resolveReasoningEffort( request );
+
+        if( effort && effort !== 'off' )
+        {
+            const existing = payload.output_config && typeof payload.output_config === 'object' && !Array.isArray( payload.output_config )
+                ? payload.output_config as Record<string, unknown>
+                : {};
+
+            payload.output_config = { ...existing, effort };
+
+            const hasThinkingOverride = this.config.vendorOptions?.thinking !== undefined
+                || request.rawOptions?.thinking !== undefined;
+
+            if( !hasThinkingOverride )
+            {
+                payload.thinking = { type : 'adaptive' };
+            }
+        }
+
         if( this.config.vendorOptions )
         {
             Object.assign( payload, this.config.vendorOptions );
@@ -421,24 +489,22 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
     }
 
     /**
-     * Anthropic structured output: a forced synthetic tool whose input schema is the output
-     * schema (works on every model). The tool input is surfaced as the response text.
+     * Anthropic native structured output via `output_config.format`.
+     * Works alongside tools in the same request.
      */
     protected applyStructuredOutput( request: ModelRequest, payload: Record<string, unknown> ): void
     {
-        if( request.tools && request.tools.length > 0 )
-        {
-            throw new InvalidInputError( 
-                'Anthropic outputSchema cannot be combined with tools in one request (structured output uses a forced tool call)' 
-            );
-        }
+        const existing = payload.output_config && typeof payload.output_config === 'object' && !Array.isArray( payload.output_config )
+            ? payload.output_config as Record<string, unknown>
+            : {};
 
-        payload.tools = [ {
-            name         : STRUCTURED_TOOL_NAME,
-            description  : 'Return the final answer as structured data matching this schema.',
-            input_schema : toJsonSchema( request.outputSchema )
-        } ];
-        payload.tool_choice = { type : 'tool', name : STRUCTURED_TOOL_NAME };
+        payload.output_config = {
+            ...existing,
+            format : {
+                type   : 'json_schema',
+                schema : toJsonSchema( request.outputSchema )
+            }
+        };
     }
 
     protected formatMessagesAndSystem( request: ModelRequest ): { 
@@ -485,6 +551,18 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
             if( msg.role === 'assistant' )
             {
                 const blocks: Array<Record<string, unknown>> = [];
+                const anthropicMeta = msg.providerMetadata?.anthropic as { thinkingBlocks?: unknown } | undefined;
+
+                if( Array.isArray( anthropicMeta?.thinkingBlocks ) && anthropicMeta.thinkingBlocks.length > 0 )
+                {
+                    for( const thinkingBlock of anthropicMeta.thinkingBlocks )
+                    {
+                        if( thinkingBlock && typeof thinkingBlock === 'object' )
+                        {
+                            blocks.push( thinkingBlock as Record<string, unknown> );
+                        }
+                    }
+                }
 
                 if( msg.content )
                 {
@@ -581,17 +659,35 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
         return [ ...blocks.slice( 0, -1 ), { ...last, cache_control : this.#wireCacheControl( control ) } ];
     }
 
-    /** Beta flags; the extended-TTL flag is only sent when a request uses `ttl`. */
-    protected betaHeader( request: ModelRequest ): string
+    #buildHeaders( apiKey: string, request: ModelRequest ): Record<string, string>
     {
-        const flags = [ 'prompt-caching-2024-07-31', 'output-128k-2025-02-19' ];
+        const headers: Record<string, string> = 
+            {
+                'Content-Type'      : 'application/json',
+                'x-api-key'         : apiKey,
+                'anthropic-version' : '2023-06-01'
+            };
+        const beta = this.betaHeader( request );
+
+        if( beta )
+        {
+            headers['anthropic-beta'] = beta;
+        }
+
+        return headers;
+    }
+
+    /** Beta flags; the extended-TTL flag is only sent when a request uses `ttl`. */
+    protected betaHeader( request: ModelRequest ): string | undefined
+    {
+        const flags: string[] = [];
 
         if( request.messages.some( ( msg ) => {return msg.cacheControl?.ttl;} ) )
         {
             flags.push( 'extended-cache-ttl-2025-04-11' );
         }
 
-        return flags.join( ',' );
+        return flags.length > 0 ? flags.join( ',' ) : undefined;
     }
 
     protected parseUsage( rawUsage?: RawAnthropicUsage ): UsageMetrics | undefined
@@ -605,12 +701,14 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
         const outputTokens = rawUsage.output_tokens ?? 0;
 
         return {
-            promptTokens            : inputTokens,
-            completionTokens        : outputTokens,
-            totalTokens             : inputTokens + outputTokens,
-            cachedPromptReadTokens  : rawUsage.cache_read_input_tokens,
-            cachedPromptWriteTokens : rawUsage.cache_creation_input_tokens,
-            raw                     : rawUsage
+            promptTokens                      : inputTokens,
+            completionTokens                  : outputTokens,
+            totalTokens                       : inputTokens + outputTokens,
+            cachedPromptReadTokens            : rawUsage.cache_read_input_tokens,
+            cachedPromptWriteTokens           : rawUsage.cache_creation_input_tokens,
+            promptTokensInclusiveOfCacheRead  : false,
+            promptTokensInclusiveOfCacheWrite : false,
+            raw                               : rawUsage
         };
     }
 

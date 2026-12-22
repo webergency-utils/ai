@@ -19,7 +19,15 @@ import type {
     MCPToolResult, 
     MCPTransport 
 } from './types.js';
-import { LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS, isSupportedProtocolVersion, JSONRPC_METHOD_NOT_FOUND } from './protocol.js';
+import {
+    JSONRPC_METHOD_NOT_FOUND,
+    LEGACY_LATEST_PROTOCOL_VERSION,
+    MCP_META_KEYS,
+    MCP_SERVER_NOT_INITIALIZED,
+    STATELESS_PROTOCOL_VERSION,
+    SUPPORTED_PROTOCOL_VERSIONS,
+    isSupportedProtocolVersion
+} from './protocol.js';
 import { validateResourceContents } from './resource-content.js';
 import type { ExecutionContext } from '../agent/context.js';
 import type { SpendTracker } from '../spend/tracker.js';
@@ -250,10 +258,16 @@ export interface MCPClientOptions
     onError?    : ( error: Error ) => void
 }
 
+const CLIENT_INFO: MCPImplementationInfo = { name : '@webergency-utils/ai', version : '0.1.0' };
+
+export type MCPProtocolMode = 'stateful' | 'stateless' | 'auto';
+
 export interface MCPConnectOptions
 {
     /** When `false`, methods are sent even if the server did not advertise the matching capability (default `true`). */
     strictCapabilities? : boolean
+    /** Protocol handshake mode (default `'stateful'`). */
+    mode?               : MCPProtocolMode
 }
 
 export interface MCPRequestOptions
@@ -286,6 +300,7 @@ export class MCPClient
     #requestIdCounter = 1;
     #closed = false;
     #strictCapabilities = true;
+    #stateless = false;
     #negotiatedVersion?: string;
     #serverCapabilities?: MCPServerCapabilities;
     #serverInfo?: MCPImplementationInfo;
@@ -355,12 +370,13 @@ export class MCPClient
     public async connect( options: MCPConnectOptions = {} ): Promise<void>
     {
         this.#strictCapabilities = options.strictCapabilities !== false;
+        const mode: MCPProtocolMode = options.mode ?? 'stateful';
 
         await this.#transport.connect();
 
         try
         {
-            await this.#handshake();
+            await this.#handshake( mode );
         }
         catch( error: unknown )
         {
@@ -377,13 +393,101 @@ export class MCPClient
         }
     }
 
-    async #handshake(): Promise<void>
+    async #handshake( mode: MCPProtocolMode ): Promise<void>
+    {
+        if( mode === 'stateful' )
+        {
+            await this.#statefulHandshake();
+
+            return;
+        }
+
+        const res = await this.request( 'server/discover' );
+
+        if( res.error )
+        {
+            if( mode === 'auto' && ( res.error.code === JSONRPC_METHOD_NOT_FOUND || res.error.code === MCP_SERVER_NOT_INITIALIZED ) )
+            {
+                await this.#statefulHandshake();
+
+                return;
+            }
+
+            throw new AIError( `MCP server/discover failed: ${res.error.message}`, 'MCP_CLIENT_ERROR', res.error );
+        }
+
+        const enteredStateless = this.#applyDiscoverResult( res.result, mode === 'auto' );
+
+        if( !enteredStateless )
+        {
+            await this.#statefulHandshake();
+        }
+    }
+
+    #applyDiscoverResult( rawResult: unknown, fallbackIfMissingVersion: boolean ): boolean
+    {
+        const result = rawResult as Record<string, unknown> | undefined;
+
+        if( !result || typeof result !== 'object' || Array.isArray( result ) )
+        {
+            throw new AIError( 'MCP server/discover returned no result object', 'MCP_PROTOCOL_ERROR', { result } );
+        }
+
+        if( !Array.isArray( result.protocolVersions ) )
+        {
+            throw new AIError( 'MCP server/discover result is missing a protocolVersions array', 'MCP_PROTOCOL_ERROR', { result } );
+        }
+
+        if( !result.protocolVersions.includes( STATELESS_PROTOCOL_VERSION ) )
+        {
+            if( fallbackIfMissingVersion )
+            {
+                return false;
+            }
+
+            throw new AIError(
+                `MCP server does not support stateless protocol version '${STATELESS_PROTOCOL_VERSION}' (server supports: ${result.protocolVersions.map( String ).join( ', ' )})`,
+                'MCP_PROTOCOL_VERSION_UNSUPPORTED',
+                { requested : STATELESS_PROTOCOL_VERSION, received : result.protocolVersions, supported : [ ...SUPPORTED_PROTOCOL_VERSIONS ] }
+            );
+        }
+
+        const capabilities = result.capabilities;
+
+        if( !capabilities || typeof capabilities !== 'object' || Array.isArray( capabilities ) )
+        {
+            throw new AIError( 'MCP server/discover result is missing a capabilities object', 'MCP_PROTOCOL_ERROR', { result } );
+        }
+
+        if( result.serverInfo !== undefined && ( !result.serverInfo || typeof result.serverInfo !== 'object' ) )
+        {
+            throw new AIError( 'MCP server/discover result has a malformed serverInfo', 'MCP_PROTOCOL_ERROR', { result } );
+        }
+
+        if( result.instructions !== undefined && typeof result.instructions !== 'string' )
+        {
+            throw new AIError( 'MCP server/discover result has non-string instructions', 'MCP_PROTOCOL_ERROR', { result } );
+        }
+
+        this.#stateless = true;
+        this.#negotiatedVersion = STATELESS_PROTOCOL_VERSION;
+        this.#serverCapabilities = capabilities as MCPServerCapabilities;
+        this.#serverInfo = result.serverInfo as MCPImplementationInfo | undefined;
+        this.#instructions = result.instructions as string | undefined;
+
+        this.#transport.setProtocolVersion?.( STATELESS_PROTOCOL_VERSION );
+        this.#transport.setStatelessMode?.( true );
+
+        return true;
+    }
+
+    async #statefulHandshake(): Promise<void>
     {
         const res = await this.request( 'initialize', 
             {
-                protocolVersion : LATEST_PROTOCOL_VERSION,
+                protocolVersion : LEGACY_LATEST_PROTOCOL_VERSION,
                 capabilities    : {},
-                clientInfo      : { name : '@webergency-utils/ai', version : '0.1.0' }
+                clientInfo      : CLIENT_INFO
             } );
 
         if( res.error )
@@ -403,7 +507,7 @@ export class MCPClient
             throw new AIError( 
                 `MCP server answered with unsupported protocol version '${String( result.protocolVersion )}' (supported: ${SUPPORTED_PROTOCOL_VERSIONS.join( ', ' )})`, 
                 'MCP_PROTOCOL_VERSION_UNSUPPORTED', 
-                { requested : LATEST_PROTOCOL_VERSION, received : result.protocolVersion, supported : [ ...SUPPORTED_PROTOCOL_VERSIONS ] } 
+                { requested : LEGACY_LATEST_PROTOCOL_VERSION, received : result.protocolVersion, supported : [ ...SUPPORTED_PROTOCOL_VERSIONS ] } 
             );
         }
 
@@ -424,6 +528,7 @@ export class MCPClient
             throw new AIError( 'MCP initialize result has non-string instructions', 'MCP_PROTOCOL_ERROR', { result } );
         }
 
+        this.#stateless = false;
         this.#negotiatedVersion = result.protocolVersion;
         this.#serverCapabilities = capabilities as MCPServerCapabilities;
         this.#serverInfo = result.serverInfo as MCPImplementationInfo | undefined;
@@ -758,13 +863,34 @@ export class MCPClient
             throw new AIError( 'MCP client closed', 'MCP_CLIENT_CLOSED' );
         }
 
+        let requestParams = params;
+
+        if( this.#stateless && method !== 'server/discover' )
+        {
+            const existingMeta = ( params?._meta && typeof params._meta === 'object' && !Array.isArray( params._meta ) )
+                ? params._meta as Record<string, unknown>
+                : {};
+
+            requestParams =
+                {
+                    ...( params ?? {} ),
+                    _meta :
+                    {
+                        ...existingMeta,
+                        [MCP_META_KEYS.PROTOCOL_VERSION]    : STATELESS_PROTOCOL_VERSION,
+                        [MCP_META_KEYS.CLIENT_INFO]         : CLIENT_INFO,
+                        [MCP_META_KEYS.CLIENT_CAPABILITIES] : {}
+                    }
+                };
+        }
+
         const id = this.#requestIdCounter++;
         const req: JSONRPCRequest = 
             {
                 jsonrpc : '2.0',
                 id,
                 method,
-                params
+                params  : requestParams
             };
 
         const timeoutMs = options.timeoutMs ?? this.#timeoutMs;
@@ -852,8 +978,8 @@ export class MCPClient
 
     async #sendCancelled( id: string | number, method: string ): Promise<void>
     {
-        // MCP spec: do not cancel initialize (R40).
-        if( method === 'initialize' )
+        // MCP spec: do not cancel initialize or server/discover (R40).
+        if( method === 'initialize' || method === 'server/discover' )
         {
             return;
         }

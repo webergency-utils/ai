@@ -22,8 +22,11 @@ import {
     JSONRPC_INTERNAL_ERROR,
     JSONRPC_INVALID_PARAMS, 
     JSONRPC_METHOD_NOT_FOUND, 
-    LATEST_PROTOCOL_VERSION, 
-    MCP_SERVER_NOT_INITIALIZED, 
+    LEGACY_LATEST_PROTOCOL_VERSION,
+    MCP_META_KEYS,
+    MCP_SERVER_NOT_INITIALIZED,
+    SUPPORTED_PROTOCOL_VERSIONS,
+    isStatelessProtocolVersion,
     isSupportedProtocolVersion 
 } from './protocol.js';
 import { SimpleExecutionContext, type ExecutionContext } from '../agent/context.js';
@@ -219,6 +222,20 @@ export class MCPServer
             return { jsonrpc : '2.0', id : req.id, result : {} };
         }
 
+        if( req.method === 'server/discover' )
+        {
+            return {
+                jsonrpc : '2.0',
+                id      : req.id,
+                result :
+                {
+                    protocolVersions : [ ...SUPPORTED_PROTOCOL_VERSIONS ],
+                    capabilities     : this.#capabilities(),
+                    serverInfo       : { name : this.#name, version : this.#version }
+                }
+            };
+        }
+
         if( req.method === 'initialize' )
         {
             const requested = req.params?.protocolVersion;
@@ -232,8 +249,8 @@ export class MCPServer
                 };
             }
 
-            // Echo the client's version when supported, otherwise answer with our latest and let the client decide.
-            const protocolVersion = isSupportedProtocolVersion( requested ) ? requested : LATEST_PROTOCOL_VERSION;
+            // Echo the client's version when supported, otherwise answer with our latest stateful revision and let the client decide.
+            const protocolVersion = isSupportedProtocolVersion( requested ) ? requested : LEGACY_LATEST_PROTOCOL_VERSION;
 
             if( connection )
             {
@@ -253,7 +270,24 @@ export class MCPServer
             };
         }
 
-        if( connection && !connection.initialized )
+        const metaVersion = ( req.params?._meta as Record<string, unknown> | undefined )?.[MCP_META_KEYS.PROTOCOL_VERSION];
+        let statelessRequest = false;
+
+        if( metaVersion !== undefined )
+        {
+            if( !isStatelessProtocolVersion( metaVersion ) )
+            {
+                return {
+                    jsonrpc : '2.0',
+                    id      : req.id,
+                    error   : { code : JSONRPC_INVALID_PARAMS, message : `Unsupported stateless protocol version '${String( metaVersion )}'` }
+                };
+            }
+
+            statelessRequest = true;
+        }
+
+        if( connection && !connection.initialized && !statelessRequest )
         {
             return {
                 jsonrpc : '2.0',

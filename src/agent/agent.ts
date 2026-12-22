@@ -86,6 +86,7 @@ interface StepResponse
     content           : string
     toolCalls?        : ToolCall[]
     reasoningContent? : string
+    providerMetadata? : Record<string, unknown>
     usage?            : ModelResponse['usage']
     finishReason?     : ModelResponse['finishReason']
     structured?       : unknown
@@ -679,7 +680,8 @@ export class Agent
                                         role    : 'assistant',
                                         content : response.content,
                                         toolCalls,
-                                        ...( response.reasoningContent !== undefined ? { reasoningContent : response.reasoningContent } : {} )
+                                        ...( response.reasoningContent !== undefined ? { reasoningContent : response.reasoningContent } : {} ),
+                                        ...( response.providerMetadata !== undefined ? { providerMetadata : response.providerMetadata } : {} )
                                     } );
 
                                     pendingToolCalls = toolCalls.map( ( tc ) => 
@@ -734,13 +736,19 @@ export class Agent
                                             {
                                                 finalizeSpan.setAttribute( 'step.index', finalizeIndex );
 
+                                                const assistantMessage: ChatMessage = {
+                                                    role    : 'assistant',
+                                                    content : response.content,
+                                                    ...( response.providerMetadata !== undefined ? { providerMetadata : response.providerMetadata } : {} )
+                                                };
+
                                                 return this.#callModel( {
                                                     stepCtx      : finalizeCtx,
                                                     stepIndex    : finalizeIndex,
                                                     streaming,
                                                     signal,
                                                     emit,
-                                                    messages     : [ ...messages, { role : 'assistant', content : response.content }, { role : 'user', content : FINALIZE_PROMPT } ],
+                                                    messages     : [ ...messages, assistantMessage, { role : 'user', content : FINALIZE_PROMPT } ],
                                                     toolDefs     : [],
                                                     threadId,
                                                     agentId,
@@ -777,7 +785,11 @@ export class Agent
 
                                 output = structured;
                                 finalText = response.content;
-                                messages.push( { role : 'assistant', content : finalText } );
+                                messages.push( {
+                                    role    : 'assistant',
+                                    content : finalText,
+                                    ...( response.providerMetadata !== undefined ? { providerMetadata : response.providerMetadata } : {} )
+                                } );
                                 status = 'completed';
                                 await save( 'completed' );
 
@@ -911,6 +923,7 @@ export class Agent
                     let usage: ModelResponse['usage'] | undefined;
                     let finishReason: ModelResponse['finishReason'] | undefined;
                     let structured: unknown;
+                    let providerMetadata: Record<string, unknown> | undefined;
 
                     const chunks = finalizeStream( model.stream( request ), { provider : model.provider, tools : request.tools, outputSchema } );
 
@@ -934,6 +947,11 @@ export class Agent
                         usage = chunk.usage ?? usage;
                         finishReason = chunk.finishReason ?? finishReason;
                         structured = chunk.structured ?? structured;
+
+                        if( chunk.providerMetadata !== undefined )
+                        {
+                            providerMetadata = chunk.providerMetadata;
+                        }
                     }
 
                     response = {
@@ -943,7 +961,8 @@ export class Agent
                         finishReason,
                         structured,
                         spendDeltaUSD : 0,
-                        ...( reasoning ? { reasoningContent : reasoning } : {} )
+                        ...( reasoning ? { reasoningContent : reasoning } : {} ),
+                        ...( providerMetadata !== undefined ? { providerMetadata } : {} )
                     };
                 }
                 else
@@ -957,7 +976,8 @@ export class Agent
                         finishReason  : resp.finishReason,
                         structured    : resp.structured,
                         spendDeltaUSD : 0,
-                        ...( resp.reasoningContent !== undefined ? { reasoningContent : resp.reasoningContent } : {} )
+                        ...( resp.reasoningContent !== undefined ? { reasoningContent : resp.reasoningContent } : {} ),
+                        ...( resp.providerMetadata !== undefined ? { providerMetadata : resp.providerMetadata } : {} )
                     };
                 }
 

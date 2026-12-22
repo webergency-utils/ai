@@ -11,6 +11,7 @@ export * from './openai-embeddings.js';
 export * from './gemini-embeddings.js';
 export * from './ollama-embeddings.js';
 export * from './jev.js';
+export * from './gemini-decision.js';
 export * from './language-model-decision.js';
 export * from './registry.js';
 export * from './sdk-bridge.js';

@@ -17,22 +17,24 @@ import { parseSSEStream, createStreamChunk } from '../core/stream.js';
 
 interface RawGeminiPart
 {
-    text?: string
-    inlineData?: {
-        mimeType: string
-        data: string
+    text?             : string
+    thought?          : boolean
+    thoughtSignature? : string
+    inlineData?       : {
+        mimeType : string
+        data     : string
     }
-    fileData?: {
-        mimeType: string
-        fileUri: string
+    fileData? : {
+        mimeType : string
+        fileUri  : string
     }
-    functionCall?: {
-        name: string
-        args: Record<string, unknown>
+    functionCall? : {
+        name : string
+        args : Record<string, unknown>
     }
-    functionResponse?: {
-        name: string
-        response: Record<string, unknown>
+    functionResponse? : {
+        name     : string
+        response : Record<string, unknown>
     }
 }
 
@@ -47,12 +49,43 @@ interface RawGeminiCandidate
 
 interface RawGeminiUsage
 {
-    promptTokenCount?: number
-    candidatesTokenCount?: number
-    totalTokenCount?: number
-    cachedContentTokenCount?: number
-    thoughtsTokenCount?: number
-    [key: string]: unknown
+    promptTokenCount?             : number
+    candidatesTokenCount?         : number
+    totalTokenCount?              : number
+    cachedContentTokenCount?      : number
+    cacheCreationTokenCount?      : number
+    cachedContentWriteTokenCount? : number
+    thoughtsTokenCount?           : number
+    toolUsePromptTokenCount?      : number
+    serviceTier?                  : string
+    [key: string]                 : unknown
+}
+
+function isPlainObject( value: unknown ): value is Record<string, unknown>
+{
+    return value !== null && typeof value === 'object' && !Array.isArray( value );
+}
+
+function copyThoughtPart( raw: Record<string, unknown> ): RawGeminiPart
+{
+    const part: RawGeminiPart = {};
+
+    if( typeof raw.thought === 'boolean' )
+    {
+        part.thought = raw.thought;
+    }
+
+    if( typeof raw.text === 'string' )
+    {
+        part.text = raw.text;
+    }
+
+    if( typeof raw.thoughtSignature === 'string' )
+    {
+        part.thoughtSignature = raw.thoughtSignature;
+    }
+
+    return part;
 }
 
 interface RawGeminiResponse
@@ -76,12 +109,24 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
     protected override get defaultCapabilities(): ModelCapabilities
     {
         return {
-            structuredOutput   : true,
-            embeddings         : true,
-            reasoningContent   : false,
-            promptCacheControl : false,
-            multimodal         : { image : true, audio : true, video : true, document : true }
+            structuredOutput    : true,
+            embeddings          : true,
+            reasoningContent    : true,
+            promptCacheControl  : false,
+            requestCacheControl : true,
+            reasoningEffort     : true,
+            multimodal          : { image : true, audio : true, video : true, document : true }
         };
+    }
+
+    protected override get supportsRequestCacheControl(): boolean
+    {
+        return true;
+    }
+
+    protected override get supportsReasoningEffort(): boolean
+    {
+        return true;
     }
 
     public async generate( request: ModelRequest ): Promise<ModelResponse>
@@ -109,7 +154,9 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
         const data = await response.json() as RawGeminiResponse;
         const candidate = data.candidates?.[0];
         let content = '';
+        let reasoningContent = '';
         const toolCalls: ToolCall[] = [];
+        const thoughtParts: RawGeminiPart[] = [];
 
         if( candidate?.content?.parts )
         {
@@ -117,18 +164,36 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
 
             for( const part of candidate.content.parts )
             {
-                if( part.text )
+                if( part.thought === true )
+                {
+                    if( part.text )
+                    {
+                        reasoningContent += part.text;
+                    }
+                }
+                else if( part.text )
                 {
                     content += part.text;
                 }
 
                 if( part.functionCall )
                 {
-                    toolCalls.push( {
+                    const call: ToolCall = {
                         id        : `gemini_call_${Date.now()}_${callIndex++}`,
                         name      : part.functionCall.name,
                         arguments : parseToolArguments( this.provider, part.functionCall.name, part.functionCall.args )
-                    } );
+                    };
+
+                    if( part.thoughtSignature )
+                    {
+                        call.providerMetadata = { gemini : { thoughtSignature : part.thoughtSignature } };
+                    }
+
+                    toolCalls.push( call );
+                }
+                else if( part.thoughtSignature )
+                {
+                    thoughtParts.push( copyThoughtPart( part as unknown as Record<string, unknown> ) );
                 }
             }
         }
@@ -146,8 +211,10 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
             content,
             role      : 'assistant',
             toolCalls : toolCalls.length > 0 ? toolCalls : undefined,
+            ...( reasoningContent.length > 0 ? { reasoningContent } : {} ),
             usage,
             model     : typeof data.modelVersion === 'string' ? data.modelVersion : undefined,
+            ...( thoughtParts.length > 0 ? { providerMetadata : { gemini : { thoughtParts } } } : {} ),
             finishReason,
             raw       : data
         } );
@@ -188,6 +255,7 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
 
         let toolCallIndex = 0;
         let sawTerminal = false;
+        const collectedThoughtParts: RawGeminiPart[] = [];
 
         for await ( const event of parseSSEStream( response.body ) )
         {
@@ -221,13 +289,21 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
             const model = typeof chunkData.modelVersion === 'string' ? chunkData.modelVersion : undefined;
 
             let deltaContent = '';
-            const functionCalls: Array<{ name: string, args: Record<string, unknown> }> = [];
+            let deltaReasoningContent = '';
+            const functionCalls: Array<{ name : string, args : Record<string, unknown>, thoughtSignature? : string }> = [];
 
             if( candidate?.content?.parts )
             {
                 for( const part of candidate.content.parts )
                 {
-                    if( part.text )
+                    if( part.thought === true )
+                    {
+                        if( part.text )
+                        {
+                            deltaReasoningContent += part.text;
+                        }
+                    }
+                    else if( part.text )
                     {
                         deltaContent += part.text;
                     }
@@ -236,25 +312,39 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
                     {
                         functionCalls.push( {
                             name : part.functionCall.name,
-                            args : part.functionCall.args ?? {}
+                            args : part.functionCall.args ?? {},
+                            ...( part.thoughtSignature ? { thoughtSignature : part.thoughtSignature } : {} )
                         } );
+                    }
+                    else if( part.thoughtSignature )
+                    {
+                        collectedThoughtParts.push( copyThoughtPart( part as unknown as Record<string, unknown> ) );
                     }
                 }
             }
+
+            const terminalMetadata = finishReason && collectedThoughtParts.length > 0
+                ? { gemini : { thoughtParts : [ ...collectedThoughtParts ] } }
+                : undefined;
 
             if( functionCalls.length > 0 )
             {
                 for( let i = 0; i < functionCalls.length; i++ )
                 {
                     const fc = functionCalls[i];
+                    const isFirst = i === 0;
+                    const isLast = i === functionCalls.length - 1;
 
-                    yield createStreamChunk( i === 0 ? deltaContent : '', {
+                    yield createStreamChunk( isFirst ? deltaContent : '', {
+                        ...( isFirst && deltaReasoningContent ? { deltaReasoningContent } : {} ),
                         deltaToolCall : {
                             index     : toolCallIndex,
                             id        : `gemini_call_${Date.now()}_${toolCallIndex++}`,
                             name      : fc.name,
-                            arguments : JSON.stringify( fc.args )
+                            arguments : JSON.stringify( fc.args ),
+                            ...( fc.thoughtSignature ? { providerMetadata : { gemini : { thoughtSignature : fc.thoughtSignature } } } : {} )
                         },
+                        ...( isLast && terminalMetadata ? { providerMetadata : terminalMetadata } : {} ),
                         finishReason,
                         usage,
                         model,
@@ -265,6 +355,8 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
             else
             {
                 yield createStreamChunk( deltaContent, {
+                    ...( deltaReasoningContent ? { deltaReasoningContent } : {} ),
+                    ...( terminalMetadata ? { providerMetadata : terminalMetadata } : {} ),
                     finishReason,
                     usage,
                     model,
@@ -312,6 +404,29 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
         if( this.config.topP !== undefined )
         {
             generationConfig.topP = this.config.topP;
+        }
+
+        const promptCache = this.resolvePromptCache( request );
+
+        if( promptCache?.mode === 'off' )
+        {
+            payload.cache_control = { mode : 'off' };
+        }
+
+        const effort = this.resolveReasoningEffort( request );
+
+        if( effort !== undefined )
+        {
+            generationConfig.thinkingConfig = effort === 'off'
+                ? { thinkingBudget : 0 }
+                : { thinkingLevel : effort.toUpperCase() };
+        }
+
+        const store = this.resolveStore( request );
+
+        if( store !== undefined )
+        {
+            payload.store = store;
         }
 
         const outputMode = resolveOutputMode( request );
@@ -444,6 +559,27 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
                 continue;
             }
 
+            if( msg.role === 'assistant' )
+            {
+                const geminiMeta = msg.providerMetadata?.gemini;
+
+                if( isPlainObject( geminiMeta ) && Array.isArray( geminiMeta.thoughtParts ) )
+                {
+                    for( const rawPart of geminiMeta.thoughtParts )
+                    {
+                        if( isPlainObject( rawPart ) )
+                        {
+                            const copied = copyThoughtPart( rawPart );
+
+                            if( Object.keys( copied ).length > 0 )
+                            {
+                                parts.push( copied );
+                            }
+                        }
+                    }
+                }
+            }
+
             if( msg.content )
             {
                 parts.push( { text : msg.content } );
@@ -458,11 +594,17 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
             {
                 for( const tc of msg.toolCalls )
                 {
+                    const tcGemini = tc.providerMetadata?.gemini;
+                    const thoughtSignature = isPlainObject( tcGemini ) && typeof tcGemini.thoughtSignature === 'string'
+                        ? tcGemini.thoughtSignature
+                        : undefined;
+
                     parts.push( {
                         functionCall : {
                             name : tc.name,
                             args : tc.arguments
-                        }
+                        },
+                        ...( thoughtSignature !== undefined ? { thoughtSignature } : {} )
                     } );
                 }
             }
@@ -484,14 +626,21 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
         const completionTokens = rawUsage.candidatesTokenCount ?? 0;
         const totalTokens = rawUsage.totalTokenCount ?? ( promptTokens + completionTokens );
         const thoughts = Number( rawUsage.thoughtsTokenCount ?? 0 );
+        const cacheWriteRaw = rawUsage.cacheCreationTokenCount ?? rawUsage.cachedContentWriteTokenCount;
+        const toolUseRaw = rawUsage.toolUsePromptTokenCount;
 
         return {
             promptTokens,
             completionTokens,
             totalTokens,
-            reasoningTokens        : Number.isFinite( thoughts ) && thoughts > 0 ? thoughts : undefined,
-            cachedPromptReadTokens : rawUsage.cachedContentTokenCount,
-            raw                    : rawUsage
+            reasoningTokens                   : Number.isFinite( thoughts ) && thoughts > 0 ? thoughts : undefined,
+            cachedPromptReadTokens            : rawUsage.cachedContentTokenCount,
+            ...( typeof cacheWriteRaw === 'number' && Number.isFinite( cacheWriteRaw ) ? { cachedPromptWriteTokens : cacheWriteRaw } : {} ),
+            ...( typeof rawUsage.serviceTier === 'string' && rawUsage.serviceTier.length > 0 ? { serviceTier : rawUsage.serviceTier } : {} ),
+            ...( typeof toolUseRaw === 'number' && Number.isFinite( toolUseRaw ) ? { toolUsePromptTokens : toolUseRaw } : {} ),
+            promptTokensInclusiveOfCacheRead  : true,
+            promptTokensInclusiveOfCacheWrite : true,
+            raw                               : rawUsage
         };
     }
 

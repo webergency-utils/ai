@@ -13,11 +13,20 @@ export type MessageAttachment =
         filename? : string
     }
 
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh';
+
+export type PromptCacheMode = 'auto' | 'off';
+
+export type PromptCacheRetention = '5m' | '30m' | '1h' | '12h' | '24h';
+
+export type PromptCacheConfig = PromptCacheMode | { mode? : PromptCacheMode, key? : string, retention? : PromptCacheRetention };
+
 export type ToolCall =
     {
-        id        : string
-        name      : string
-        arguments : Record<string, unknown>
+        id                : string
+        name              : string
+        arguments         : Record<string, unknown>
+        providerMetadata? : Record<string, unknown>
     }
 
 export type ToolCallResult =
@@ -46,6 +55,8 @@ export type ChatMessage =
         reasoningContent? : string
         /** Prompt-cache breakpoint (Anthropic-style). Fails loudly on providers without support. */
         cacheControl?     : CacheControl
+        /** Provider-specific metadata round-tripped verbatim on assistant messages. */
+        providerMetadata? : Record<string, unknown>
     }
 
 export type ToolDefinition =
@@ -57,13 +68,18 @@ export type ToolDefinition =
 
 export type UsageMetrics =
     {
-        promptTokens             : number
-        completionTokens         : number
-        totalTokens              : number
-        reasoningTokens?         : number
-        cachedPromptReadTokens?  : number
-        cachedPromptWriteTokens? : number
-        raw?                     : Record<string, unknown>
+        promptTokens                       : number
+        completionTokens                   : number
+        totalTokens                        : number
+        reasoningTokens?                   : number
+        cachedPromptReadTokens?            : number
+        cachedPromptWriteTokens?           : number
+        reportedCostUSD?                   : number
+        serviceTier?                       : string
+        toolUsePromptTokens?               : number
+        promptTokensInclusiveOfCacheRead?  : boolean
+        promptTokensInclusiveOfCacheWrite? : boolean
+        raw?                               : Record<string, unknown>
     }
 
 export type OutputMode = 'json' | 'json_schema';
@@ -74,11 +90,13 @@ export type OutputMode = 'json' | 'json_schema';
  */
 export type ModelCapabilities =
     {
-        structuredOutput    : boolean
-        embeddings          : boolean
-        reasoningContent    : boolean
-        promptCacheControl  : boolean
-        multimodal          : Record<AttachmentType, boolean>
+        structuredOutput     : boolean
+        embeddings           : boolean
+        reasoningContent     : boolean
+        promptCacheControl   : boolean
+        requestCacheControl? : boolean
+        reasoningEffort?     : boolean
+        multimodal           : Record<AttachmentType, boolean>
     }
 
 export type ModelConfig =
@@ -93,9 +111,12 @@ export type ModelConfig =
         topP?          : number
         systemPrompt?  : string
         vendorOptions? : Record<string, unknown>
-        timeoutMs?     : number
-        idleTimeoutMs? : number
-        maxRetries?    : number
+        timeoutMs?       : number
+        idleTimeoutMs?   : number
+        maxRetries?      : number
+        promptCache?     : PromptCacheConfig
+        reasoningEffort? : ReasoningEffort
+        store?           : boolean
         /** Send the W3C `traceparent` header (taken from `ModelRequest.traceparent`) to the provider. Default false. */
         propagateTraceContext? : boolean
         /** Overrides adapter capability defaults (e.g. a local model without schema support). */
@@ -125,8 +146,11 @@ export type ModelRequest =
         /** Defaults to 'json_schema' when `outputSchema` is present. */
         outputMode?    : OutputMode
         /** OpenAI prompt-cache routing key. */
-        promptCacheKey? : string
-        signal?        : AbortSignal
+        promptCacheKey?  : string
+        promptCache?     : PromptCacheConfig
+        reasoningEffort? : ReasoningEffort
+        store?           : boolean
+        signal?          : AbortSignal
         /** W3C `traceparent` of the calling span; only sent when the adapter config enables `propagateTraceContext`. */
         traceparent?   : string
         timeoutMs?     : number
@@ -154,9 +178,10 @@ export type ModelResponse =
          * Model id the provider actually served (may differ from the requested alias on redirects).
          * Metering bills this when present.
          */
-        model?       : string
-        finishReason : 'stop' | 'tool_calls' | 'length' | 'content_filter' | 'error' | 'other'
-        raw          : unknown
+        model?            : string
+        providerMetadata? : Record<string, unknown>
+        finishReason      : 'stop' | 'tool_calls' | 'length' | 'content_filter' | 'error' | 'other'
+        raw               : unknown
     }
 
 export type ModelStreamChunk =
@@ -165,17 +190,19 @@ export type ModelStreamChunk =
         deltaReasoningContent? : string
         deltaToolCall?: 
         {
-            index      : number
-            id?        : string
-            name?      : string
-            arguments? : string
+            index             : number
+            id?               : string
+            name?             : string
+            arguments?        : string
+            providerMetadata? : Record<string, unknown>
         }
-        toolCalls?    : ToolCall[]
+        toolCalls?        : ToolCall[]
         /** Terminal chunk only: parsed and schema-validated output when `outputSchema` was requested. */
-        structured?   : unknown
-        usage?        : UsageMetrics
+        structured?       : unknown
+        usage?            : UsageMetrics
         /** Served model id when the provider includes it on this chunk (e.g. Gemini `modelVersion`). */
-        model?        : string
-        finishReason? : 'stop' | 'tool_calls' | 'length' | 'content_filter' | 'error' | 'other'
-        raw?          : unknown
+        model?            : string
+        providerMetadata? : Record<string, unknown>
+        finishReason?     : 'stop' | 'tool_calls' | 'length' | 'content_filter' | 'error' | 'other'
+        raw?              : unknown
     }

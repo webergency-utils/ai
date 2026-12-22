@@ -4,7 +4,9 @@ import { formatBearerChallenge } from './auth.js';
 import { 
     JSONRPC_INTERNAL_ERROR, 
     JSONRPC_INVALID_REQUEST, 
-    JSONRPC_PARSE_ERROR, 
+    JSONRPC_PARSE_ERROR,
+    MCP_META_KEYS,
+    isStatelessProtocolVersion,
     isSupportedProtocolVersion 
 } from './protocol.js';
 import type { MCPServer, MCPServerConnection } from './server.js';
@@ -129,6 +131,23 @@ function isValidMessage( value: unknown ): value is JSONRPCMessage
     return ( 'result' in message || 'error' in message ) && ( typeof message.id === 'string' || typeof message.id === 'number' );
 }
 
+function isStatelessMessage( message: JSONRPCMessage ): boolean
+{
+    if( !( 'method' in message ) )
+    {
+        return false;
+    }
+
+    if( message.method === 'server/discover' )
+    {
+        return true;
+    }
+
+    const meta = message.params?._meta as Record<string, unknown> | undefined;
+
+    return isStatelessProtocolVersion( meta?.[MCP_META_KEYS.PROTOCOL_VERSION] );
+}
+
 /**
  * Mounts an `MCPServer` as a Streamable HTTP endpoint: a web-standard `( Request ) => Promise<Response>`
  * usable from Node 20+ (via an adapter), Bun, Deno and edge runtimes.
@@ -251,15 +270,15 @@ export function createMCPHttpHandler( server: MCPServer, options: MCPHttpHandler
             return rpcErrorResponse( 400, JSONRPC_INVALID_REQUEST, 'initialize must not be batched' );
         }
 
-        if( !isInitialize )
-        {
-            const version = req.headers.get( 'mcp-protocol-version' );
+        const headerVersion = req.headers.get( 'mcp-protocol-version' );
 
-            if( version !== null && !isSupportedProtocolVersion( version ) )
-            {
-                return rpcErrorResponse( 400, JSONRPC_INVALID_REQUEST, `Unsupported MCP-Protocol-Version '${String( version ).slice( 0, 40 )}'` );
-            }
+        if( !isInitialize && headerVersion !== null && !isSupportedProtocolVersion( headerVersion ) )
+        {
+            return rpcErrorResponse( 400, JSONRPC_INVALID_REQUEST, `Unsupported MCP-Protocol-Version '${String( headerVersion ).slice( 0, 40 )}'` );
         }
+
+        const isStateless = isStatelessProtocolVersion( headerVersion )
+            || ( messages.length > 0 && messages.every( isStatelessMessage ) );
 
         let connection: MCPServerConnection | undefined;
 
@@ -276,7 +295,7 @@ export function createMCPHttpHandler( server: MCPServer, options: MCPHttpHandler
 
                 connection = server.createConnection();
             }
-            else
+            else if( !isStateless )
             {
                 const session = lookupSession( req );
 

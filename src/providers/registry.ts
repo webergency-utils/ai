@@ -14,6 +14,7 @@ import { OpenAIEmbeddingAdapter } from './openai-embeddings.js';
 import { GeminiEmbeddingAdapter } from './gemini-embeddings.js';
 import { OllamaEmbeddingAdapter } from './ollama-embeddings.js';
 import { JevDecisionAdapter } from './jev.js';
+import { GeminiDecisionAdapter } from './gemini-decision.js';
 import { LanguageModelDecisionAdapter, type LanguageModelDecisionOptions } from './language-model-decision.js';
 
 export type ProviderFactory = ( config: ModelConfig ) => LanguageModel;
@@ -212,7 +213,8 @@ export type DecisionProviderFactory = ( config: ModelConfig ) => DecisionModel;
 export type DecisionModelConfig = ModelConfig & { decision? : LanguageModelDecisionOptions };
 
 /**
- * Registry for decision models. `typesafe` (alias `jev`) is the native Jev adapter.
+ * Registry for decision models. `typesafe` (alias `jev`) is the native Jev adapter;
+ * `gemini-decision` (or `gemini` with a `gemini-decision*` model id) is the native Gemini `:decide` adapter.
  * Any provider registered in {@link ModelRegistry} is wrapped as a language-model decision model,
  * so swapping Jev for a language model is a configuration change only.
  */
@@ -225,6 +227,7 @@ export class DecisionRegistry
     {
         this.register( 'typesafe', ( config ) => {return new JevDecisionAdapter( config );} );
         this.register( 'jev', ( config ) => {return new JevDecisionAdapter( config );} );
+        this.register( 'gemini-decision', ( config ) => {return new GeminiDecisionAdapter( config );} );
     }
 
     public register( providerId: string, factory: DecisionProviderFactory ): void
@@ -256,6 +259,10 @@ export class DecisionRegistry
         if( factory )
         {
             adapter = factory( config );
+        }
+        else if( providerId === 'gemini' && config.model.toLowerCase().startsWith( 'gemini-decision' ) )
+        {
+            adapter = new GeminiDecisionAdapter( config );
         }
         else if( defaultRegistry.has( providerId ) )
         {

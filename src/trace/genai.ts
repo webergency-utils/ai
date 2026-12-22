@@ -17,6 +17,7 @@ export const GENAI_ATTR =
         REQUEST_TOP_P                  : 'gen_ai.request.top_p',
         RESPONSE_FINISH_REASONS        : 'gen_ai.response.finish_reasons',
         RESPONSE_MODEL                 : 'gen_ai.response.model',
+        RESPONSE_SERVICE_TIER          : 'gen_ai.response.service_tier',
         USAGE_INPUT_TOKENS             : 'gen_ai.usage.input_tokens',
         USAGE_OUTPUT_TOKENS            : 'gen_ai.usage.output_tokens',
         USAGE_PROMPT_TOKENS_LEGACY     : 'gen_ai.usage.prompt_tokens',
@@ -24,6 +25,7 @@ export const GENAI_ATTR =
         USAGE_CACHE_READ_TOKENS        : 'gen_ai.usage.cache_read.input_tokens',
         USAGE_CACHE_CREATION_TOKENS    : 'gen_ai.usage.cache_creation.input_tokens',
         USAGE_REASONING_TOKENS         : 'gen_ai.usage.reasoning.output_tokens',
+        USAGE_COST_USD                 : 'gen_ai.usage.cost',
         EMBEDDINGS_DIMENSIONS          : 'gen_ai.embeddings.dimension.count',
         TOOL_NAME                      : 'gen_ai.tool.name',
         TOOL_CALL_ID                   : 'gen_ai.tool.call.id',
@@ -76,6 +78,7 @@ export interface GenAIModelResponseInfo
     finishReason? : string
     /** Model id the provider actually served (may differ from the request). */
     model?        : string
+    serviceTier?  : string
     usage?        : 
     {
         promptTokens?            : number
@@ -83,6 +86,8 @@ export interface GenAIModelResponseInfo
         reasoningTokens?         : number
         cachedPromptReadTokens?  : number
         cachedPromptWriteTokens? : number
+        reportedCostUSD?         : number
+        serviceTier?             : string
     }
     /** Number of vectors / dimension of the first vector, for embeddings. */
     dimensions?   : number
@@ -146,6 +151,14 @@ export function applyModelCallAttributes( span: Span, info: ModelCallAttributes 
     setFinite( span, GENAI_ATTR.USAGE_CACHE_READ_TOKENS, response.usage?.cachedPromptReadTokens );
     setFinite( span, GENAI_ATTR.USAGE_CACHE_CREATION_TOKENS, response.usage?.cachedPromptWriteTokens );
     setFinite( span, GENAI_ATTR.USAGE_REASONING_TOKENS, response.usage?.reasoningTokens );
+    setFinite( span, GENAI_ATTR.USAGE_COST_USD, response.usage?.reportedCostUSD );
+
+    const serviceTier = response.serviceTier ?? response.usage?.serviceTier;
+
+    if( typeof serviceTier === 'string' && serviceTier !== '' )
+    {
+        span.setAttribute( GENAI_ATTR.RESPONSE_SERVICE_TIER, serviceTier );
+    }
 }
 
 export function applyToolAttributes( span: Span, info: { name: string, callId?: string } ): void

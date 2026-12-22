@@ -5,7 +5,8 @@ import
     MCPServer,
     InMemoryTransport,
     SUPPORTED_PROTOCOL_VERSIONS,
-    LATEST_PROTOCOL_VERSION
+    LATEST_PROTOCOL_VERSION,
+    LEGACY_LATEST_PROTOCOL_VERSION
 } from '../../src/mcp/index.js';
 import type { JSONRPCMessage, JSONRPCRequest, JSONRPCResponse } from '../../src/mcp/types.js';
 
@@ -87,7 +88,7 @@ describe( 'MCPClient negotiation (R2, R3)', () =>
 
         const init = peer.received[0] as JSONRPCRequest;
         expect( init.method ).toBe( 'initialize' );
-        expect( init.params?.protocolVersion ).toBe( LATEST_PROTOCOL_VERSION );
+        expect( init.params?.protocolVersion ).toBe( LEGACY_LATEST_PROTOCOL_VERSION );
 
         expect( peer.client.negotiatedVersion ).toBe( '2025-06-18' );
         expect( peer.client.serverCapabilities ).toEqual( { tools : {} } );
@@ -366,7 +367,7 @@ describe( 'MCPServer negotiation and lifecycle (R4a)', () =>
         const server = new MCPServer();
         const res = await server.handleMessage( init( 1, '1999-01-01' ) );
 
-        expect( ( res?.result as { protocolVersion: string } ).protocolVersion ).toBe( LATEST_PROTOCOL_VERSION );
+        expect( ( res?.result as { protocolVersion: string } ).protocolVersion ).toBe( LEGACY_LATEST_PROTOCOL_VERSION );
     } );
 
     it( 'rejects initialize without a string protocolVersion with -32602', async () => 
@@ -438,7 +439,7 @@ describe( 'MCPServer negotiation and lifecycle (R4a)', () =>
         const client = new MCPClient( clientT );
         await client.connect();
 
-        expect( client.negotiatedVersion ).toBe( LATEST_PROTOCOL_VERSION );
+        expect( client.negotiatedVersion ).toBe( LEGACY_LATEST_PROTOCOL_VERSION );
         expect( client.serverInfo ).toEqual( { name : 'srv', version : '3.0.0' } );
         await expect( client.ping() ).resolves.toBeUndefined();
     } );

@@ -16,7 +16,7 @@ const searchTool: ToolDefinition = {
     parameters  : { type : 'object', properties : { q : { type : 'string' } }, required : [ 'q' ] }
 };
 
-function tc( index: number, extra: { id?: string, name?: string, arguments?: string } ): ModelStreamChunk
+function tc( index: number, extra: { id?: string, name?: string, arguments?: string, providerMetadata?: Record<string, unknown> } ): ModelStreamChunk
 {
     return { deltaContent : '', deltaToolCall : { index, ...extra } };
 }
@@ -143,6 +143,33 @@ describe( 'ToolCallStreamAssembler', () =>
 
         expect( assembler.finish().toolCalls ).toHaveLength( 1 );
     } );
+
+    it( 'merges deltaToolCall and chunk-level providerMetadata without adding undefined keys', async () =>
+    {
+        const result = await assembleStream( [
+            { deltaContent : 'hi', providerMetadata : { gemini : { partA : 1 }, trace : 't1' } },
+            tc( 0, { id : 'c1', name : 'search', arguments : '{"q":"', providerMetadata : { gemini : { thoughtSignature : 'sig-1' } } } ),
+            tc( 0, { arguments : 'ok"}', providerMetadata : { gemini : { extra : true }, other : 'v' } } ),
+            { deltaContent : '', providerMetadata : { gemini : { partB : 2 } }, finishReason : 'tool_calls' }
+        ] );
+
+        expect( result.providerMetadata ).toEqual( { gemini : { partA : 1, partB : 2 }, trace : 't1' } );
+        expect( result.toolCalls ).toEqual( [
+            {
+                id               : 'c1',
+                name             : 'search',
+                arguments        : { q : 'ok' },
+                providerMetadata : { gemini : { thoughtSignature : 'sig-1', extra : true }, other : 'v' }
+            }
+        ] );
+
+        const plain = await assembleStream( [
+            tc( 0, { id : 'c2', name : 'search', arguments : '{"q":"x"}' } )
+        ] );
+
+        expect( 'providerMetadata' in plain ).toBe( false );
+        expect( 'providerMetadata' in plain.toolCalls[ 0 ] ).toBe( false );
+    } );
 } );
 
 describe( 'finalizeStream', () =>
@@ -174,6 +201,25 @@ describe( 'finalizeStream', () =>
         }
 
         expect( out ).toHaveLength( 1 );
+    } );
+
+    it( 'appends a terminal chunk carrying merged providerMetadata even without tool deltas', async () =>
+    {
+        const out: ModelStreamChunk[] = [];
+
+        for await ( const chunk of finalizeStream( gen( [
+            { deltaContent : 'a', providerMetadata : { gemini : { sig : '1' } } },
+            { deltaContent : 'b', providerMetadata : { gemini : { step : 2 }, extra : 'ok' } }
+        ] ) ) )
+        {
+            out.push( chunk );
+        }
+
+        expect( out ).toHaveLength( 3 );
+        expect( out[ 2 ] ).toEqual( {
+            deltaContent     : '',
+            providerMetadata : { gemini : { sig : '1', step : 2 }, extra : 'ok' }
+        } );
     } );
 
     it( 'propagates source errors without a terminal chunk', async () =>

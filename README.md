@@ -61,7 +61,7 @@ npm install @webergency-utils/ai
 
 | Runtime | Status |
 |---|---|
-| Node.js `>=20.3.0` | Full test suite on Node 20, 22 and 24 (Linux), plus Node 22 on Windows and macOS. |
+| Node.js `>=20.3.0` | Full test suite on Node 20, 22 and 24 (Linux), plus Node 22 on Windows. |
 | Bun | Smoke-tested in CI: the packed tarball is imported under Bun, and the core, provider (recorded replay), in-memory storage and in-memory MCP test files run under `bun x --bun vitest`. The full suite (and the Node-specific storage drivers) is not run on Bun. |
 
 The package is **ESM-only** (`"type": "module"`, `import` conditions only). From CommonJS use dynamic `import()`. Nothing in the package has install-time side effects (`"sideEffects": false`), and no vendor SDK is required: the built-in adapters use `fetch`.
@@ -229,22 +229,22 @@ const answer = await model.generate( { messages, tools } );
 Each adapter reports honest `capabilities`; unsupported requests fail with a `CapabilityError` that names the provider and the missing feature instead of being silently dropped. Config can override the defaults for a specific model (`createModel( { ..., capabilities : { structuredOutput : false } } )`). The table below is generated from the adapters' flags (`npm run gen:capabilities`) and CI fails if it drifts.
 
 <!-- capabilities:start -->
-| Provider | Structured output | Reasoning content | Prompt cache | Embeddings | Image | Audio | Video | Document |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `openai` | yes | yes | yes | yes | yes | yes | - | yes |
-| `anthropic` | yes | - | yes | - | yes | - | - | yes |
-| `gemini` | yes | - | - | yes | yes | yes | yes | yes |
-| `groq` | yes | yes | - | - | yes | - | - | - |
-| `mistral` | yes | - | - | - | yes | - | - | - |
-| `deepseek` | yes | yes | - | - | - | - | - | - |
-| `ollama` | yes | - | - | yes | yes | - | - | - |
+| Provider | Structured output | Reasoning content | Reasoning effort | Prompt cache | Request cache | Embeddings | Image | Audio | Video | Document |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `openai` | yes | yes | yes | yes | yes | yes | yes | yes | - | yes |
+| `anthropic` | yes | yes | yes | yes | - | - | yes | - | - | yes |
+| `gemini` | yes | yes | yes | - | yes | yes | yes | yes | yes | yes |
+| `groq` | yes | yes | - | - | - | - | yes | - | - | - |
+| `mistral` | yes | - | - | - | - | - | yes | - | - | - |
+| `deepseek` | yes | yes | - | - | - | - | - | - | - | - |
+| `ollama` | yes | - | - | - | - | yes | yes | - | - | - |
 <!-- capabilities:end -->
 
 Custom `LanguageModel` implementations may omit `capabilities`; `getCapabilities( model )` treats that as "nothing supported".
 
 #### Structured output
 
-`outputSchema` (a JSON Schema or a `schema.*` builder) makes the response carry a parsed and validated `structured` value. The adapter picks the strongest wire mode the provider offers (`json_schema` by default; `outputMode : 'json'` for plain JSON mode with the schema injected as an instruction). A truncated or refused answer throws instead of returning partial JSON. Streaming delivers `structured` on the terminal chunk.
+`outputSchema` (a JSON Schema or a `schema.*` builder) makes the response carry a parsed and validated `structured` value. The adapter picks the strongest wire mode the provider offers (`json_schema` by default; `outputMode : 'json'` for plain JSON mode with the schema injected as an instruction). On Anthropic, structured outputs use native `output_config.format`, so `outputSchema` can coexist with `tools` on the same request. A truncated or refused answer throws instead of returning partial JSON. Streaming delivers `structured` on the terminal chunk.
 
 <!-- check -->
 ```typescript
@@ -260,9 +260,32 @@ const { structured } = await generateStructured<{ label: string }>( model, {
 console.log( structured.label );
 ```
 
-#### Reasoning content
+#### Reasoning content, effort, and persistence
 
-Providers that expose reasoning text (`reasoningContent` capability) return it as `response.reasoningContent` and stream it as `deltaReasoningContent`; reasoning token counts appear in `usage.reasoningTokens`. Pass an assistant message's `reasoningContent` back unchanged in later turns where the provider requires it (the agent loop does this for you).
+Providers that expose reasoning text (`reasoningContent` capability) return it as `response.reasoningContent` and stream it as `deltaReasoningContent`; reasoning token counts appear in `usage.reasoningTokens`. Pass an assistant message's `reasoningContent` and `providerMetadata` back unchanged in later turns where the provider requires it (the agent loop preserves both automatically across multi-turn tool calls and checkpoints):
+
+- **Anthropic**: captures `thinking` blocks and signatures into `providerMetadata.anthropic.thinkingBlocks` (both `generate()` and `stream()`) and round-trips them before text/`tool_use` blocks.
+- **Gemini**: routes `part.thought` text into `reasoningContent`, captures `thoughtSignature` on tool calls and `thoughtParts` on assistant responses, and round-trips them on subsequent turns.
+
+Providers with `reasoningEffort` accept `reasoningEffort : 'off' | 'low' | 'medium' | 'high' | 'xhigh'` on `ModelConfig` or `ModelRequest` (mapped to `reasoning_effort` on OpenAI, adaptive thinking + `output_config.effort` on Anthropic, and `generationConfig.thinkingConfig` on Gemini). OpenAI uses `max_completion_tokens` for `o*`, `gpt-5*`, and `gpt-6*` models and `max_tokens` elsewhere (including DeepSeek, Groq, and Mistral subclasses). Pass `store : false` on supported providers (OpenAI, Gemini) to opt out of server-side request persistence.
+
+<!-- check -->
+```typescript
+import { createModel } from '@webergency-utils/ai';
+
+const model = createModel( {
+    provider        : 'openai',
+    model           : 'gpt-5',
+    reasoningEffort : 'medium',
+    store           : false
+} );
+
+const response = await model.generate( {
+    messages : [ { role : 'user', content : 'Compare Raft and Paxos liveness guarantees.' } ]
+} );
+
+console.log( response.content, response.usage?.reasoningTokens );
+```
 
 #### Multimodal input
 
@@ -295,7 +318,12 @@ const response = await model.generate( {
 
 #### Prompt caching
 
-Providers with `promptCacheControl` accept cache hints; others reject them with a `CapabilityError`. Anthropic takes message-level breakpoints (`cacheControl : { type : 'ephemeral', ttl : '5m' | '1h' }`), OpenAI takes a request-level `promptCacheKey`. Cache reads and writes are reported in `usage.cachedPromptReadTokens` / `cachedPromptWriteTokens` and priced by the spend engine.
+Providers with `promptCacheControl` accept message-level breakpoints (Anthropic: `cacheControl : { type : 'ephemeral', ttl : '5m' | '1h' }`; `anthropic-beta` is only sent when `ttl` is set). Providers with `requestCacheControl` accept request- or config-level `promptCache`:
+
+- **Gemini 4**: supports `promptCache : 'off'` (sent as `cache_control : { mode : 'off' }`) to opt out of implicit prompt caching ahead of the January 12, 2027 1.25x implicit cache-write surcharge. Language-model decision calls default to `promptCache : 'off'` on Gemini unless overridden.
+- **OpenAI**: accepts `promptCache : { key, retention }` (or legacy `promptCacheKey`) and rejects `mode : 'off'` pre-flight with a `CapabilityError`.
+
+Cache reads and writes are reported in `usage.cachedPromptReadTokens` / `cachedPromptWriteTokens` (with explicit `promptTokensInclusiveOfCacheRead` / `promptTokensInclusiveOfCacheWrite` flags so the spend engine never double-counts) and priced by the spend engine.
 
 <!-- check -->
 ```typescript
@@ -312,7 +340,11 @@ await claude.generate( {
 
 const gpt = createModel( { provider : 'openai', model : 'gpt-4o-mini' } );
 
-await gpt.generate( { messages : [ { role : 'user', content : 'Question' } ], promptCacheKey : 'support-bot-v3' } );
+await gpt.generate( { messages : [ { role : 'user', content : 'Question' } ], promptCache : { key : 'support-bot-v3' } } );
+
+const gemini = createModel( { provider : 'gemini', model : 'gemini-4-carbon', promptCache : 'off' } );
+
+await gemini.generate( { messages : [ { role : 'user', content : 'One-shot classification' } ] } );
 ```
 
 #### Embeddings
@@ -383,7 +415,7 @@ Adapters: `PostgresDocStore` / `PostgresCacheStore`, `SqliteDocStore` / `SqliteC
 
 ### Spend Tracking & Pricing Engine
 
-Extract exact provider-reported metrics and compute costs:
+Extract exact provider-reported metrics and compute costs. When a provider or gateway reports an authoritative cost (`usage.reportedCostUSD`, e.g. OpenAI-compatible gateways returning `usage.cost`), it takes precedence over local rate-table estimates (`costSource : 'provider'`) unless `customPricing` is supplied. Service-tier multipliers (`batch`, `flex`, `priority`, `data_residency`) and date-gated scheduled/implicit cache-write rates are applied automatically:
 
 <!-- check -->
 ```typescript
@@ -399,7 +431,17 @@ const spend = tracker.record( 'claude-3-7-sonnet-20250219', {
     cachedPromptWriteTokens : 200
 });
 
-console.log( spend.totalCost ); // Calculated with exact prompt-caching discounts
+console.log( spend.totalCost, spend.costSource ); // 'calculated' (or 'provider' when usage.reportedCostUSD is present)
+
+const gatewaySpend = calculateSpend( 'openai/gpt-5', {
+    promptTokens     : 1000,
+    completionTokens : 250,
+    totalTokens      : 1250,
+    reportedCostUSD  : 0.0042,
+    serviceTier      : 'priority'
+}, undefined, { provider : 'openai' } );
+
+console.log( gatewaySpend.totalCost, gatewaySpend.costSource ); // 0.0042, 'provider'
 ```
 
 #### Dynamic Pricing Sync & Local Registry
@@ -609,7 +651,27 @@ const tools = await stdio.listTools();                  // follows nextCursor (m
 const toolDefs = await stdio.toToolDefinitions();      // Definitions only (no `execute`)
 ```
 
-`connect()` negotiates the protocol revision (offers the newest of `SUPPORTED_PROTOCOL_VERSIONS`; a server answering with anything else closes the transport and throws `MCP_PROTOCOL_VERSION_UNSUPPORTED`) and exposes `negotiatedVersion`, `serverCapabilities`, `serverInfo` and `instructions`. Methods need the matching server capability: `listResources()` against a tools-only server throws `MCP_CAPABILITY_MISSING` before anything is sent (`connect( { strictCapabilities : false } )` opts out).
+`connect()` negotiates the protocol revision and supports both stateful sessions (`LEGACY_LATEST_PROTOCOL_VERSION`, `'2025-11-25'`) and stateless MCP `2026-07-28` (`STATELESS_PROTOCOL_VERSION`, `'2026-07-28'`):
+
+- `mode : 'stateful'` (default): runs the `initialize` handshake and keeps optional sessions.
+- `mode : 'stateless'`: calls `server/discover`, verifies `2026-07-28` support, skips `initialize`/`notifications/initialized`, attaches per-request `_meta` keys (`MCP_META_KEYS`), sends `mcp-method`/`mcp-name` HTTP headers, and omits `mcp-session-id`, GET SSE listener, and close `DELETE`.
+- `mode : 'auto'`: attempts stateless `server/discover` first and falls back to stateful `initialize` when the server does not advertise `2026-07-28` (or replies `-32601`/`-32002`).
+
+<!-- check -->
+```typescript
+import { connectMCPClient, STATELESS_PROTOCOL_VERSION, LEGACY_LATEST_PROTOCOL_VERSION } from '@webergency-utils/ai';
+
+async function connectStateless( url: string )
+{
+    const client = await connectMCPClient( url, { connect : { mode : 'auto' } } );
+
+    console.log( client.negotiatedVersion, STATELESS_PROTOCOL_VERSION, LEGACY_LATEST_PROTOCOL_VERSION );
+
+    return client;
+}
+```
+
+A server answering with an unsupported revision closes the transport and throws `MCP_PROTOCOL_VERSION_UNSUPPORTED`. `connect()` exposes `negotiatedVersion`, `serverCapabilities`, `serverInfo` and `instructions`. Methods need the matching server capability: `listResources()` against a tools-only server throws `MCP_CAPABILITY_MISSING` before anything is sent (`connect( { strictCapabilities : false } )` opts out).
 
 ```typescript
 const resources = await client.listResources();
@@ -735,12 +797,13 @@ const finalRun = await runner.resume( 'article-run-1', { approved : true } );
 console.log( finalRun.status ); // 'completed'
 ```
 
-### Decision Models (Jev) & Decision Steps
+### Decision Models (Jev, Gemini Decision) & Decision Steps
 
-A decision model takes input data plus named, typed questions and returns one typed answer per question, with probabilities. TypeSafe's Jev is the native implementation (native HTTP, no SDK needed); any `LanguageModel` with structured output can stand in.
+A decision model takes input data plus named, typed questions and returns one typed answer per question, with probabilities. Native HTTP adapters (no SDK needed) ship for TypeSafe's Jev (`typesafe` / `jev`) and Gemini's `:decide` endpoint (`gemini-decision`, or `gemini` with any `gemini-decision*` model id via `GeminiDecisionAdapter` / `createGeminiDecisionModel`); any `LanguageModel` with structured output can stand in.
 
+<!-- check -->
 ```typescript
-import { createDecisionModel, question } from '@webergency-utils/ai';
+import { createDecisionModel, createGeminiDecisionModel, question } from '@webergency-utils/ai';
 
 const questions = {
     team    : question.choice( { billing : 'Payments, invoices', technical : 'Bugs, outages', other : null } ),
@@ -750,15 +813,24 @@ const questions = {
 
 // Jev: reads TYPESAFE_API_KEY; pin a version or use the default 'jev-latest'
 const jev = createDecisionModel( { provider : 'typesafe', model : 'jev-latest' } );
+// Gemini Decision: reads GEMINI_API_KEY; routes to native :decide endpoint (calibrated: true)
+const geminiDecision = createDecisionModel( { provider : 'gemini', model : 'gemini-decision-1' } );
+// Or construct directly via helper (also works with provider: 'gemini-decision')
+const geminiDirect = createGeminiDecisionModel( { provider : 'gemini', model : 'gemini-decision-1' } );
 // Or any language model with structured output (answers are marked calibrated: false)
 const standIn = createDecisionModel( { provider : 'openai', model : 'gpt-4o' } );
 
-const { answers, calibrated } = await jev.decide( { input : { subject : 'Charged twice' }, questions } );
+async function triage( input: Record<string, unknown> )
+{
+    const { answers, calibrated } = await geminiDecision.decide( { input, questions } );
 
-answers.team.value;             // 'billing' | 'technical' | 'other' (a misspelled label fails to compile)
-answers.team.probabilities;     // { billing : 0.88, technical : 0.12, other : 0 }
-answers.urgency.value;          // probability-weighted level, e.g. 1.05
-answers.refund.probability;     // 0..1
+    return {
+        team       : answers.team.value,          // 'billing' | 'technical' | 'other'
+        urgency    : answers.urgency.value,       // probability-weighted level
+        refundProb : answers.refund.probability,  // 0..1
+        calibrated
+    };
+}
 ```
 
 Question types: `question.choice` (1–255 labels), `question.score` (2–10 levels), `question.yesNo`. Vendor wire names (Jev's `noul`) stay inside the adapter. Requests over the model's input limit fail with `InputLimitError`; input is never truncated. Cancellation, timeouts, and retries match language-model calls; wrap with `createMeteredDecisionModel` or use `decideWithContext` for spend and trace spans (Jev is priced on input tokens only).
@@ -805,7 +877,7 @@ await agent.run( 'Where is my order?' );
 await exporter.shutdown(); // flushes queued traces
 ```
 
-Spans carry [OpenTelemetry GenAI semantic-convention](https://opentelemetry.io/docs/specs/semconv/gen-ai/) attributes next to the original `model.*` / `tool.name` names, so backends render model, token, and tool data natively: `gen_ai.operation.name` (`chat`, `execute_tool`, `invoke_agent`, `embeddings`), `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.response.finish_reasons`, `gen_ai.tool.name`, `gen_ai.conversation.id`. Missing usage stays missing; it is never exported as zero. The semantic conventions are still experimental upstream: every name lives in `GENAI_ATTR`, and `genaiCompat: 'legacy' | 'both'` also emits the older `gen_ai.system` / `prompt_tokens` spelling.
+Spans carry [OpenTelemetry GenAI semantic-convention](https://opentelemetry.io/docs/specs/semconv/gen-ai/) attributes next to the original `model.*` / `tool.name` names, so backends render model, token, and tool data natively: `gen_ai.operation.name` (`chat`, `execute_tool`, `invoke_agent`, `embeddings`), `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cost`, `gen_ai.response.service_tier`, `gen_ai.response.finish_reasons`, `gen_ai.tool.name`, `gen_ai.conversation.id`. Missing usage stays missing; it is never exported as zero. The semantic conventions are still experimental upstream: every name lives in `GENAI_ATTR`, and `genaiCompat: 'legacy' | 'both'` also emits the older `gen_ai.system` / `prompt_tokens` spelling.
 
 #### Backends
 

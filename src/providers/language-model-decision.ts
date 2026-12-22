@@ -1,6 +1,6 @@
 import type { LanguageModel } from '../core/protocol.js';
 import { getCapabilities } from '../core/protocol.js';
-import type { ModelRequest } from '../core/types.js';
+import type { ModelRequest, PromptCacheConfig } from '../core/types.js';
 import type { 
     DecisionAnswers, 
     DecisionInputLimits, 
@@ -26,10 +26,12 @@ type JsonObject = Record<string, unknown>;
 export interface LanguageModelDecisionOptions
 {
     /** Sampling temperature; defaults to 0 for stable answers. */
-    temperature? : number
-    maxTokens?   : number
+    temperature?  : number
+    maxTokens?    : number
     /** Replaces the built-in instruction that explains the task and the answer format. */
     systemPrompt? : string
+    /** Prompt cache policy forwarded to the underlying language model. */
+    promptCache?  : PromptCacheConfig
     /** No limits are enforced unless given; language models differ too much to assume one. */
     inputLimits?  : DecisionInputLimits
 }
@@ -154,6 +156,12 @@ export class LanguageModelDecisionAdapter implements DecisionModel
             assertDecisionInputLimit( this.provider, request, this.#options.inputLimits );
         }
 
+        const promptCache = this.#options.promptCache !== undefined
+            ? this.#options.promptCache
+            : ( getCapabilities( this.#model ).requestCacheControl === true && this.#model.provider.toLowerCase() === 'gemini'
+                ? 'off'
+                : undefined );
+
         const response = await this.#model.generate( {
             messages : [ { 
                 role    : 'user', 
@@ -166,6 +174,7 @@ export class LanguageModelDecisionAdapter implements DecisionModel
             outputSchema : toDecisionSchema( request.questions ),
             outputMode   : 'json_schema',
             temperature  : this.#options.temperature ?? 0,
+            ...( promptCache !== undefined ? { promptCache } : {} ),
             ...( this.#options.maxTokens !== undefined ? { maxTokens : this.#options.maxTokens } : {} ),
             ...( request.signal ? { signal : request.signal } : {} ),
             ...( request.timeoutMs !== undefined ? { timeoutMs : request.timeoutMs } : {} ),

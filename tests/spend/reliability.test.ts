@@ -224,10 +224,12 @@ describe( 'Pricing identity & spend reliability (U4)', () =>
             provider : 'gemini'
         } );
 
-        // uncached 500 * 0.15 / 1M + cached 1500 * 0.0375 / 1M + output (100+50) * 0.60 / 1M
-        expect( result.inputCost ).toBeCloseTo( 500 * 0.15 / 1_000_000, 8 );
-        expect( result.cacheReadCost ).toBeCloseTo( 1_500 * 0.0375 / 1_000_000, 8 );
-        expect( result.outputCost ).toBeCloseTo( 150 * 0.60 / 1_000_000, 8 );
+        // gemini-2.5-flash redirects to gemini-3.5-flash-lite:
+        // uncached 500 * 0.30 / 1M + cached 1500 * 0.03 / 1M + output (100+50) * 2.50 / 1M
+        expect( result.pricingKey ).toBe( 'gemini:gemini-3.5-flash-lite' );
+        expect( result.inputCost ).toBeCloseTo( 500 * 0.30 / 1_000_000, 8 );
+        expect( result.cacheReadCost ).toBeCloseTo( 1_500 * 0.03 / 1_000_000, 8 );
+        expect( result.outputCost ).toBeCloseTo( 150 * 2.50 / 1_000_000, 8 );
     } );
 
     it( 'does not double-bill OpenAI reasoning tokens already in completion (R27)', () => 
@@ -391,6 +393,93 @@ describe( 'MeteredModel', () =>
             expect( learned.pricing.inputPerMillion ).toBe( 1.50 );
         }
     } );
+
+    it( 'forwards promptCacheMode from request and inner config on generate and stream', async () =>
+    {
+        const recordSpy = vi.fn().mockReturnValue( {
+            model      : 'gemini-4-carbon',
+            provider   : 'gemini',
+            inputCost  : 0,
+            outputCost : 0,
+            totalCost  : 0,
+            currency   : 'USD',
+            usage      : tinyUsage( 100 )
+        } );
+        const tracker = new SpendTracker();
+        tracker.record = recordSpy;
+
+        const inner = {
+            provider : 'gemini',
+            model    : 'gemini-4-carbon',
+            config   : { promptCache : 'off' as const },
+            async generate(): Promise<ModelResponse>
+            {
+                return {
+                    content      : 'ok',
+                    role         : 'assistant',
+                    finishReason : 'stop',
+                    usage        : tinyUsage( 100 ),
+                    raw          : {}
+                };
+            },
+            async* stream()
+            {
+                yield {
+                    deltaContent : 'hi',
+                    finishReason : 'stop' as const,
+                    usage        : tinyUsage( 100 )
+                };
+            }
+        };
+
+        const metered = createMeteredModel( inner, { tracker } );
+
+        await metered.generate( { messages : [ { role : 'user', content : 'one' } ] } );
+        expect( recordSpy ).toHaveBeenNthCalledWith(
+            1,
+            'gemini-4-carbon',
+            expect.anything(),
+            expect.objectContaining( { provider : 'gemini', promptCacheMode : 'off' } )
+        );
+
+        await metered.generate( {
+            messages    : [ { role : 'user', content : 'two' } ],
+            promptCache : { mode : 'auto' }
+        } );
+        expect( recordSpy ).toHaveBeenNthCalledWith(
+            2,
+            'gemini-4-carbon',
+            expect.anything(),
+            expect.objectContaining( { provider : 'gemini', promptCacheMode : 'auto' } )
+        );
+
+        for await ( const _chunk of metered.stream( { messages : [ { role : 'user', content : 'three' } ] } ) )
+        {
+            // consume stream
+        }
+
+        expect( recordSpy ).toHaveBeenNthCalledWith(
+            3,
+            'gemini-4-carbon',
+            expect.anything(),
+            expect.objectContaining( { provider : 'gemini', promptCacheMode : 'off' } )
+        );
+
+        for await ( const _chunk of metered.stream( {
+            messages    : [ { role : 'user', content : 'four' } ],
+            promptCache : 'auto'
+        } ) )
+        {
+            // consume stream
+        }
+
+        expect( recordSpy ).toHaveBeenNthCalledWith(
+            4,
+            'gemini-4-carbon',
+            expect.anything(),
+            expect.objectContaining( { provider : 'gemini', promptCacheMode : 'auto' } )
+        );
+    } );
 } );
 
 describe( 'defaultPricingRegistry snapshot/date matching', () => 
@@ -450,6 +539,17 @@ describe( 'defaultPricingRegistry snapshot/date matching', () =>
         expect( redirected.key ).toBe( 'gemini:gemini-3.8-flash' );
         expect( redirected.pricing.inputPerMillion ).toBe( 1.50 );
         expect( redirected.pricing.outputPerMillion ).toBe( 7.50 );
+    } );
+
+    it( 'prices discontinued gemini-2.5 and embedding preview models via redirects', () =>
+    {
+        const pro = defaultPricingRegistry.resolve( { provider : 'gemini', model : 'gemini-2.5-pro' } );
+        const flash = defaultPricingRegistry.resolve( { provider : 'gemini', model : 'gemini-2.5-flash' } );
+        const embed = defaultPricingRegistry.resolve( { provider : 'gemini', model : 'gemini-embedding-2-preview' } );
+
+        expect( pro.status === 'priced' && pro.key ).toBe( 'gemini:gemini-3.8-flash' );
+        expect( flash.status === 'priced' && flash.key ).toBe( 'gemini:gemini-3.5-flash-lite' );
+        expect( embed.status === 'priced' && embed.key ).toBe( 'gemini:gemini-embedding-2' );
     } );
 
     it( 'registerRedirect teaches a new alias from observed traffic', () => 

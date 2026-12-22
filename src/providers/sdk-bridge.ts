@@ -311,13 +311,25 @@ export class SDKBridgeAdapter implements LanguageModel
             const completionTokens = Number( 
                 rawUsage.candidatesTokenCount ?? rawUsage.completion_tokens ?? 0 
             );
+            const thoughts = Number( rawUsage.thoughtsTokenCount ?? 0 );
+            const cacheReadRaw = rawUsage.cachedContentTokenCount;
+            const cacheWriteRaw = rawUsage.cacheCreationTokenCount ?? rawUsage.cachedContentWriteTokenCount;
+            const toolUseRaw = rawUsage.toolUsePromptTokenCount;
+
             usage = {
                 promptTokens,
                 completionTokens,
                 totalTokens : Number( 
                     rawUsage.totalTokenCount ?? rawUsage.total_tokens ?? ( promptTokens + completionTokens ) 
                 ),
-                raw : rawUsage
+                ...( typeof cacheReadRaw === 'number' && Number.isFinite( cacheReadRaw ) ? { cachedPromptReadTokens : cacheReadRaw } : {} ),
+                ...( Number.isFinite( thoughts ) && thoughts > 0 ? { reasoningTokens : thoughts } : {} ),
+                ...( typeof cacheWriteRaw === 'number' && Number.isFinite( cacheWriteRaw ) ? { cachedPromptWriteTokens : cacheWriteRaw } : {} ),
+                ...( typeof rawUsage.serviceTier === 'string' && rawUsage.serviceTier.length > 0 ? { serviceTier : rawUsage.serviceTier } : {} ),
+                ...( typeof toolUseRaw === 'number' && Number.isFinite( toolUseRaw ) ? { toolUsePromptTokens : toolUseRaw } : {} ),
+                promptTokensInclusiveOfCacheRead  : true,
+                promptTokensInclusiveOfCacheWrite : true,
+                raw                               : rawUsage
             };
         }
 

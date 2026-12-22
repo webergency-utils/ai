@@ -325,4 +325,88 @@ describe( 'Agent.runStream (U1)', () =>
         expect( runs ).toEqual( [ 'Prague' ] );
         expect( events.map( ( e ) => {return e.type;} ) ).toEqual( [ 'tool:result', 'step:start', 'text:delta', 'text:delta', 'step:finish', 'finish' ] );
     } );
+
+    it( 'preserves response and tool-call providerMetadata across multi-turn run() and runStream()', async () => 
+    {
+        const metaTurns = [
+            {
+                chunks : [
+                    { deltaContent : 'Calling', providerMetadata : { gemini : { turn : 1 } } },
+                    {
+                        deltaContent  : '',
+                        deltaToolCall : {
+                            index            : 0,
+                            id               : 'c1',
+                            name             : 'get_weather',
+                            arguments        : '{"city":"Prague"}',
+                            providerMetadata : { gemini : { thoughtSignature : 'tc-sig-1' } }
+                        }
+                    },
+                    { deltaContent : '', finishReason : 'tool_calls' as const, providerMetadata : { gemini : { step : 'tool' } } }
+                ],
+                response : {
+                    role             : 'assistant' as const,
+                    content          : 'Calling',
+                    finishReason     : 'tool_calls' as const,
+                    providerMetadata : { gemini : { turn : 1, step : 'tool' } },
+                    toolCalls        : [ {
+                        id               : 'c1',
+                        name             : 'get_weather',
+                        arguments        : { city : 'Prague' },
+                        providerMetadata : { gemini : { thoughtSignature : 'tc-sig-1' } }
+                    } ],
+                    raw : {}
+                }
+            },
+            {
+                chunks : [
+                    { deltaContent : 'Done', finishReason : 'stop' as const, providerMetadata : { gemini : { turn : 2 } } }
+                ],
+                response : {
+                    role             : 'assistant' as const,
+                    content          : 'Done',
+                    finishReason     : 'stop' as const,
+                    providerMetadata : { gemini : { turn : 2 } },
+                    raw              : {}
+                }
+            }
+        ];
+
+        const runRequests: ModelRequest[] = [];
+        const runCheckpoints = new CheckpointManager( new MemoryDocStore() );
+        const runResult = await new Agent( {
+            model             : scriptedModel( metaTurns, runRequests ),
+            tools             : [ weatherTool() ],
+            checkpointManager : runCheckpoints
+        } ).run( 'weather?', { threadId : 'meta-run' } );
+
+        expect( runResult.messages[ 1 ]?.providerMetadata ).toEqual( { gemini : { turn : 1, step : 'tool' } } );
+        expect( runResult.messages[ 1 ]?.toolCalls?.[ 0 ]?.providerMetadata ).toEqual( { gemini : { thoughtSignature : 'tc-sig-1' } } );
+        expect( runResult.messages[ 3 ]?.providerMetadata ).toEqual( { gemini : { turn : 2 } } );
+        expect( runRequests[ 1 ]?.messages[ 1 ]?.providerMetadata ).toEqual( { gemini : { turn : 1, step : 'tool' } } );
+        expect( runRequests[ 1 ]?.messages[ 1 ]?.toolCalls?.[ 0 ]?.providerMetadata ).toEqual( { gemini : { thoughtSignature : 'tc-sig-1' } } );
+
+        const runLatest = await runCheckpoints.getLatestCheckpoint( 'meta-run' );
+        expect( runLatest?.messages[ 1 ]?.providerMetadata ).toEqual( { gemini : { turn : 1, step : 'tool' } } );
+        expect( runLatest?.messages[ 1 ]?.toolCalls?.[ 0 ]?.providerMetadata ).toEqual( { gemini : { thoughtSignature : 'tc-sig-1' } } );
+
+        const streamRequests: ModelRequest[] = [];
+        const streamEvents = await collect( new Agent( {
+            model : scriptedModel( metaTurns, streamRequests ),
+            tools : [ weatherTool() ]
+        } ).runStream( 'weather?' ) );
+        const finish = streamEvents[ streamEvents.length - 1 ]!;
+
+        expect( finish.type ).toBe( 'finish' );
+
+        if( finish.type === 'finish' )
+        {
+            expect( finish.result.messages[ 1 ]?.providerMetadata ).toEqual( { gemini : { turn : 1, step : 'tool' } } );
+            expect( finish.result.messages[ 1 ]?.toolCalls?.[ 0 ]?.providerMetadata ).toEqual( { gemini : { thoughtSignature : 'tc-sig-1' } } );
+            expect( finish.result.messages[ 3 ]?.providerMetadata ).toEqual( { gemini : { turn : 2 } } );
+        }
+
+        expect( streamRequests[ 1 ]?.messages[ 1 ]?.providerMetadata ).toEqual( { gemini : { turn : 1, step : 'tool' } } );
+        expect( streamRequests[ 1 ]?.messages[ 1 ]?.toolCalls?.[ 0 ]?.providerMetadata ).toEqual( { gemini : { thoughtSignature : 'tc-sig-1' } } );
+    } );
 } );

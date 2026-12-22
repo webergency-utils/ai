@@ -90,7 +90,7 @@ describe( 'prompt cache controls', () =>
         expect( headers[ 'anthropic-beta' ] ).toContain( 'extended-cache-ttl' );
     } );
 
-    it( 'Anthropic omits the extended-ttl beta flag when no ttl is used and still reports cache usage', async () =>
+    it( 'Anthropic omits the anthropic-beta header when no ttl is used and still reports cache usage', async () =>
     {
         vi.mocked( fetch ).mockResolvedValueOnce( anthropicOk() );
 
@@ -98,7 +98,7 @@ describe( 'prompt cache controls', () =>
             messages : [ { role : 'user', content : 'q', cacheControl : { type : 'ephemeral' } } ]
         } );
 
-        expect( lastCall().headers[ 'anthropic-beta' ] ).not.toContain( 'extended-cache-ttl' );
+        expect( lastCall().headers[ 'anthropic-beta' ] ).toBeUndefined();
         expect( res.usage?.cachedPromptReadTokens ).toBe( 800 );
         expect( res.usage?.cachedPromptWriteTokens ).toBe( 100 );
     } );

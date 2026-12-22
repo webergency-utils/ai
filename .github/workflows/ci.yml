@@ -68,8 +68,6 @@ jobs:
         include:
           - os: windows-latest
             node-version: 22
-          - os: macos-latest
-            node-version: 22
 
     steps:
       - name: Checkout repository

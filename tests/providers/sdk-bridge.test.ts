@@ -150,6 +150,76 @@ describe( 'Vendor SDK Lazy Bridge', () =>
         expect( res.content ).toBe( 'Bridged Gemini response' );
     } );
 
+    it( 'should parse extended Gemini SDK usageMetadata fields and inclusive flags', async () => 
+    {
+        const usageMetadata = 
+            {
+                promptTokenCount        : 120,
+                candidatesTokenCount    : 40,
+                totalTokenCount         : 200,
+                cachedContentTokenCount : 50,
+                cacheCreationTokenCount : 25,
+                thoughtsTokenCount      : 40,
+                toolUsePromptTokenCount : 10,
+                serviceTier             : 'priority'
+            };
+
+        const bridge = createSDKBridge( 'gemini', 'gemini-4-carbon', {
+            models : {
+                generateContent : vi.fn().mockResolvedValue( {
+                    text : 'Detailed response',
+                    usageMetadata
+                } )
+            }
+        } );
+
+        const res = await bridge.generate( {
+            messages : [ { role : 'user', content : 'Hello' } ]
+        } );
+
+        expect( res.usage ).toEqual( {
+            promptTokens                      : 120,
+            completionTokens                  : 40,
+            totalTokens                       : 200,
+            cachedPromptReadTokens            : 50,
+            cachedPromptWriteTokens           : 25,
+            reasoningTokens                   : 40,
+            toolUsePromptTokens               : 10,
+            serviceTier                       : 'priority',
+            promptTokensInclusiveOfCacheRead  : true,
+            promptTokensInclusiveOfCacheWrite : true,
+            raw                               : usageMetadata
+        } );
+    } );
+
+    it( 'should fall back to cachedContentWriteTokenCount for Gemini SDK cache writes', async () => 
+    {
+        const usageMetadata = 
+            {
+                promptTokenCount             : 80,
+                candidatesTokenCount         : 20,
+                totalTokenCount              : 100,
+                cachedContentWriteTokenCount : 30
+            };
+
+        const bridge = createSDKBridge( 'gemini', 'gemini-4-argon', {
+            models : {
+                generateContent : vi.fn().mockResolvedValue( {
+                    text : () => {return 'Fallback write count';},
+                    usageMetadata
+                } )
+            }
+        } );
+
+        const res = await bridge.generate( {
+            messages : [ { role : 'user', content : 'Hello' } ]
+        } );
+
+        expect( res.usage?.cachedPromptWriteTokens ).toBe( 30 );
+        expect( res.usage?.promptTokensInclusiveOfCacheRead ).toBe( true );
+        expect( res.usage?.promptTokensInclusiveOfCacheWrite ).toBe( true );
+    } );
+
     it( 'should wrap an Ollama SDK client and execute chat', async () => 
     {
         const mockOllamaClient = 

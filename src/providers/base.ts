@@ -6,7 +6,11 @@ import type {
     ModelConfig, 
     ModelRequest, 
     ModelResponse, 
-    ModelStreamChunk 
+    ModelStreamChunk, 
+    PromptCacheConfig, 
+    PromptCacheMode, 
+    PromptCacheRetention, 
+    ReasoningEffort 
 } from '../core/types.js';
 import { assertAttachmentRole } from '../core/multimodal.js';
 import { fromTraceparent } from '../trace/propagation.js';
@@ -111,6 +115,23 @@ export function computeBackoffMs( attemptIndex: number ): number
     const jitter = 1 - Math.random() * 0.25;
 
     return Math.round( base * jitter );
+}
+
+function normalizePromptCache( 
+    config: PromptCacheConfig | undefined 
+): { mode? : PromptCacheMode, key? : string, retention? : PromptCacheRetention } | undefined
+{
+    if( config === undefined )
+    {
+        return undefined;
+    }
+
+    if( typeof config === 'string' )
+    {
+        return { mode : config };
+    }
+
+    return config;
 }
 
 function isAbortError( error: unknown ): boolean
@@ -767,6 +788,50 @@ export abstract class BaseProviderAdapter extends BaseTransport implements Langu
         return false;
     }
 
+    /** True when request-level `promptCache` (mode/retention) maps to the wire format. */
+    protected get supportsRequestCacheControl(): boolean
+    {
+        return false;
+    }
+
+    /** True when `reasoningEffort` maps to the wire format. */
+    protected get supportsReasoningEffort(): boolean
+    {
+        return false;
+    }
+
+    protected resolvePromptCache( 
+        request: ModelRequest 
+    ): { mode? : PromptCacheMode, key? : string, retention? : PromptCacheRetention } | undefined
+    {
+        const base = normalizePromptCache( this.config.promptCache );
+        const req = normalizePromptCache( request.promptCache );
+        const mode = req?.mode ?? base?.mode;
+        const retention = req?.retention ?? base?.retention;
+        const key = req?.key ?? request.promptCacheKey ?? base?.key;
+
+        if( mode === undefined && retention === undefined && key === undefined )
+        {
+            return undefined;
+        }
+
+        return {
+            ...( mode !== undefined ? { mode } : {} ),
+            ...( key !== undefined ? { key } : {} ),
+            ...( retention !== undefined ? { retention } : {} )
+        };
+    }
+
+    protected resolveReasoningEffort( request: ModelRequest ): ReasoningEffort | undefined
+    {
+        return request.reasoningEffort ?? this.config.reasoningEffort;
+    }
+
+    protected resolveStore( request: ModelRequest ): boolean | undefined
+    {
+        return request.store ?? this.config.store;
+    }
+
     /** Subscribe to adapter warnings (e.g. documented capability gaps). */
     public onWarning( listener: WarningListener ): () => void
     {
@@ -826,12 +891,32 @@ export abstract class BaseProviderAdapter extends BaseTransport implements Langu
             }
         }
 
-        if( request.promptCacheKey && !( caps.promptCacheControl && this.supportsPromptCacheKey ) )
+        const promptCache = this.resolvePromptCache( request );
+
+        if( promptCache?.key && !( caps.promptCacheControl && this.supportsPromptCacheKey ) )
         {
             throw new CapabilityError( 
                 this.provider, 
                 'promptCacheControl', 
                 'promptCacheKey is not supported' 
+            );
+        }
+
+        if( ( promptCache?.mode !== undefined || promptCache?.retention !== undefined ) && !( ( caps.requestCacheControl ?? false ) && this.supportsRequestCacheControl ) )
+        {
+            throw new CapabilityError( 
+                this.provider, 
+                'requestCacheControl', 
+                'request-level promptCache is not supported' 
+            );
+        }
+
+        if( this.resolveReasoningEffort( request ) !== undefined && !( ( caps.reasoningEffort ?? false ) && this.supportsReasoningEffort ) )
+        {
+            throw new CapabilityError( 
+                this.provider, 
+                'reasoningEffort', 
+                'reasoningEffort is not supported' 
             );
         }
     }
