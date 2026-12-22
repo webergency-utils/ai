@@ -127,7 +127,7 @@
         "fuzz:all": "npm run build && node scripts/run-fuzz.mjs fuzz_stream.cjs -- -runs=1000 -max_total_time=60 && node scripts/run-fuzz.mjs fuzz_ai.cjs -- -runs=1000 -max_total_time=60 && node scripts/run-fuzz.mjs fuzz_mcp.cjs -- -runs=1000 -max_total_time=60 && node scripts/run-fuzz.mjs fuzz_parsers.cjs -- -runs=1000 -max_total_time=60"
     },
     "dependencies": {
-        "@webergency-utils/typechecker": "^0.12.2"
+        "@webergency-utils/typechecker": "^0.14.0"
     },
     "devDependencies": {
         "@arethetypeswrong/cli": "^0.18.6",

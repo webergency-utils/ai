@@ -35,7 +35,7 @@ Versions before 1.0.0 may include breaking changes in minor releases.
 - `LanguageModelDecisionAdapter` defaults to `promptCache : 'off'` on Gemini when not explicitly configured (avoiding implicit cache-write charges on one-shot decision calls).
 - 2026 pricing catalog refreshed (Gemini 4, Gemini 3.6/3.8 scheduled rates, Gemini 3.5 Flash-Lite/Decision-1/Embeddings, OpenAI GPT-6/5.2/5/4.1, Anthropic Claude 5.x/4.x, DeepSeek, Mistral, Groq) with redirects for `gemini-2.5-pro`, `gemini-2.5-flash`, `gemini-3.5-flash`, `gemini-3.7-flash`, and `gemini-embedding-2-preview`.
 - Metering bills the provider-served model id when present (`ModelResponse.model` / stream chunks), forwards `promptCacheMode`, and learns request→served redirects into `PricingRegistry`.
-- Bumped `@webergency-utils/typechecker` dependency to `^0.12.2`.
+- Bumped `@webergency-utils/typechecker` dependency to `^0.14.0`.
 - CI: dropped `macos-latest` from the test matrix and synced `github/codeql-action` to `v4`.
 - Triage & upgrade of Dependabot GitHub Actions (`actions/checkout` `v7.0.1`, `actions/setup-node` `v7.1.0`, `actions/upload-artifact` `v7.0.2`, `github/codeql-action/*` `v4.38.3`, `ossf/scorecard-action` `v2.4.4`) and devDependencies (`eslint` `^10.17.0`, `typescript-eslint` `^8.76.0`, `@stylistic/eslint-plugin` `^6.1.0`, `@arethetypeswrong/cli` `^0.18.6`, `@types/node` `^26.6.12`, `@jazzer.js/core` `^4.0.0`, `vitest` `^5.1.2`, `@vitest/coverage-v8` `^5.1.2`).
 - Raised minimum Node engine from `>=20.3.0` to `>=22.12.0` (and dropped EOL Node 20 from CI matrix) to match `vitest@5`.
