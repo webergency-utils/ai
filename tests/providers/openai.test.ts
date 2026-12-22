@@ -23,7 +23,8 @@ describe( 'OpenAIProviderAdapter', () =>
     {
         const mockResponseData = 
             {
-                id : 'chatcmpl-test-123',
+                id    : 'chatcmpl-test-123',
+                model : 'gpt-4o-2024-08-06',
                 choices : 
             [
                 {
@@ -69,6 +70,7 @@ describe( 'OpenAIProviderAdapter', () =>
 
         expect( res.content ).toBe( 'Hello there!' );
         expect( res.role ).toBe( 'assistant' );
+        expect( res.model ).toBe( 'gpt-4o-2024-08-06' );
         expect( res.finishReason ).toBe( 'stop' );
         expect( res.raw ).toEqual( mockResponseData );
         expect( res.usage ).toEqual( {

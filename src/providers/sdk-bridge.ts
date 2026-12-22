@@ -65,18 +65,43 @@ function parseOpenAIUsage( raw: unknown ): UsageMetrics | undefined
     };
 }
 
+function servedModelFromRaw( raw: unknown ): string | undefined
+{
+    if( !raw || typeof raw !== 'object' )
+    {
+        return undefined;
+    }
+
+    const record = raw as Record<string, unknown>;
+
+    if( typeof record.model === 'string' )
+    {
+        return record.model;
+    }
+
+    if( typeof record.modelVersion === 'string' )
+    {
+        return record.modelVersion;
+    }
+
+    return undefined;
+}
+
 function finalizeBridgeResponse( 
     content: string, 
     usage: UsageMetrics | undefined, 
     raw: unknown 
 ): ModelResponse
 {
+    const model = servedModelFromRaw( raw );
+
     if( usage )
     {
         return {
             content,
             role         : 'assistant',
             usage,
+            model,
             finishReason : 'stop',
             raw
         };
@@ -86,6 +111,7 @@ function finalizeBridgeResponse(
         content,
         role         : 'assistant',
         usageMissing : true,
+        model,
         finishReason : 'stop',
         raw
     };

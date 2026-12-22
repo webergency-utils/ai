@@ -89,6 +89,7 @@ export class OllamaProviderAdapter extends BaseProviderAdapter
             role      : 'assistant',
             toolCalls : toolCalls.length > 0 ? toolCalls : undefined,
             usage,
+            model     : typeof data.model === 'string' ? data.model : undefined,
             finishReason,
             raw       : data
         } );
@@ -159,6 +160,7 @@ export class OllamaProviderAdapter extends BaseProviderAdapter
                     toolCalls : toolCalls.length > 0 ? toolCalls : undefined,
                     finishReason,
                     usage,
+                    model     : typeof chunkData.model === 'string' ? chunkData.model : undefined,
                     raw       : chunkData
                 } );
         };

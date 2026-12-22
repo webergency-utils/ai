@@ -59,6 +59,7 @@ interface RawGeminiResponse
 {
     candidates?: RawGeminiCandidate[]
     usageMetadata?: RawGeminiUsage
+    modelVersion?: string
     [key: string]: unknown
 }
 
@@ -146,6 +147,7 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
             role      : 'assistant',
             toolCalls : toolCalls.length > 0 ? toolCalls : undefined,
             usage,
+            model     : typeof data.modelVersion === 'string' ? data.modelVersion : undefined,
             finishReason,
             raw       : data
         } );
@@ -216,6 +218,7 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
             }
 
             const usage = chunkData.usageMetadata ? this.parseUsage( chunkData.usageMetadata ) : undefined;
+            const model = typeof chunkData.modelVersion === 'string' ? chunkData.modelVersion : undefined;
 
             let deltaContent = '';
             const functionCalls: Array<{ name: string, args: Record<string, unknown> }> = [];
@@ -254,6 +257,7 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
                         },
                         finishReason,
                         usage,
+                        model,
                         raw : chunkData
                     } );
                 }
@@ -263,6 +267,7 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
                 yield createStreamChunk( deltaContent, {
                     finishReason,
                     usage,
+                    model,
                     raw : chunkData
                 } );
             }

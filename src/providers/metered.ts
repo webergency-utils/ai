@@ -147,7 +147,7 @@ export class MeteredModel implements LanguageModel
             const response = await this.#inner.generate( this.#withAttemptObserver( request, call.span ) );
 
             this.#recordResponse( response, call.span );
-            this.#tagResponse( call.span, request, response.finishReason, response.usage );
+            this.#tagResponse( call.span, request, response.finishReason, response.usage, response.model );
             this.#captureOutput( call.span, response.content, response.toolCalls, response.finishReason );
             await call.close();
 
@@ -167,6 +167,7 @@ export class MeteredModel implements LanguageModel
 
         let usage: ModelResponse['usage'];
         let finishReason: string | undefined;
+        let servedModel: string | undefined;
         let sawChunk = false;
         let text = '';
         const capturing = !this.#getSpan && this.#context?.capture?.captureContent === true;
@@ -189,6 +190,11 @@ export class MeteredModel implements LanguageModel
                     }
 
                     finishReason = chunk.finishReason ?? finishReason;
+
+                    if( chunk.model )
+                    {
+                        servedModel = chunk.model;
+                    }
 
                     if( capturing )
                     {
@@ -214,12 +220,12 @@ export class MeteredModel implements LanguageModel
                 throw error;
             }
 
-            this.#tagResponse( call.span, request, finishReason, usage );
+            this.#tagResponse( call.span, request, finishReason, usage, servedModel );
             this.#captureOutput( call.span, text, undefined, finishReason );
 
             if( usage )
             {
-                this.#recordUsage( usage, call.span );
+                this.#recordUsage( usage, call.span, servedModel );
             }
             else
             {
@@ -265,7 +271,13 @@ export class MeteredModel implements LanguageModel
         }
     }
 
-    #tagResponse( span: Span | undefined, request: ModelRequest, finishReason: string | undefined, usage: ModelResponse['usage'] ): void
+    #tagResponse( 
+        span: Span | undefined, 
+        request: ModelRequest, 
+        finishReason: string | undefined, 
+        usage: ModelResponse['usage'], 
+        servedModel?: string 
+    ): void
     {
         if( span )
         {
@@ -274,7 +286,7 @@ export class MeteredModel implements LanguageModel
                     provider : this.provider,
                     model    : this.model,
                     request  : { temperature : request.temperature, maxTokens : request.maxTokens },
-                    response : { finishReason, usage }
+                    response : { finishReason, usage, model : servedModel }
                 } );
         }
     }
@@ -334,12 +346,16 @@ export class MeteredModel implements LanguageModel
             return;
         }
 
-        this.#recordUsage( response.usage, span );
+        this.#recordUsage( response.usage, span, response.model );
     }
 
-    #recordUsage( usage: NonNullable<ModelResponse['usage']>, span?: Span ): void
+    #recordUsage( usage: NonNullable<ModelResponse['usage']>, span?: Span, servedModel?: string ): void
     {
-        const details = this.#tracker.record( this.model, usage, {
+        const billedModel = servedModel && servedModel.length > 0 ? servedModel : this.model;
+
+        this.#learnRedirect( billedModel );
+
+        const details = this.#tracker.record( billedModel, usage, {
             provider : this.provider,
             baseUrl  : this.#baseUrl
         } );
@@ -348,12 +364,22 @@ export class MeteredModel implements LanguageModel
         {
             span.recordSpend( {
                 category    : 'model',
-                subcategory : this.model,
+                subcategory : billedModel,
                 costUSD     : details.totalCost,
                 units       : usage.totalTokens,
                 unitType    : 'tokens'
             } );
         }
+    }
+
+    #learnRedirect( servedModel: string ): void
+    {
+        if( servedModel.toLowerCase() === this.model.toLowerCase() )
+        {
+            return;
+        }
+
+        this.#tracker.calculator.registry.registerRedirect( this.model, servedModel, this.provider );
     }
 }
 
@@ -465,6 +491,8 @@ export class MeteredEmbeddingModel implements EmbeddingProtocol
             }
         } );
 
+        const servedModel = response.model && response.model.length > 0 ? response.model : undefined;
+
         if( span )
         {
             applyModelCallAttributes( span, 
@@ -472,7 +500,11 @@ export class MeteredEmbeddingModel implements EmbeddingProtocol
                     provider  : this.provider,
                     model     : this.model,
                     operation : 'embeddings',
-                    response  : { usage : response.usage, dimensions : response.vectors?.[0]?.length }
+                    response  : { 
+                        usage      : response.usage, 
+                        dimensions : response.vectors?.[0]?.length,
+                        model      : servedModel
+                    }
                 } );
         }
 
@@ -487,7 +519,14 @@ export class MeteredEmbeddingModel implements EmbeddingProtocol
             return response;
         }
 
-        const details = this.#tracker.record( this.model, response.usage, {
+        const billedModel = servedModel ?? this.model;
+
+        if( billedModel.toLowerCase() !== this.model.toLowerCase() )
+        {
+            this.#tracker.calculator.registry.registerRedirect( this.model, billedModel, this.provider );
+        }
+
+        const details = this.#tracker.record( billedModel, response.usage, {
             provider : this.provider,
             baseUrl  : this.#baseUrl
         } );
@@ -495,7 +534,7 @@ export class MeteredEmbeddingModel implements EmbeddingProtocol
         {
             span.recordSpend( {
                 category    : 'model',
-                subcategory : this.model,
+                subcategory : billedModel,
                 costUSD     : details.totalCost,
                 units       : response.usage.totalTokens,
                 unitType    : 'tokens'
@@ -598,7 +637,14 @@ export class MeteredDecisionModel implements DecisionModel
             return response;
         }
 
-        const details = this.#tracker.record( this.model, response.usage, {
+        const billedModel = response.model && response.model.length > 0 ? response.model : this.model;
+
+        if( billedModel.toLowerCase() !== this.model.toLowerCase() )
+        {
+            this.#tracker.calculator.registry.registerRedirect( this.model, billedModel, this.provider );
+        }
+
+        const details = this.#tracker.record( billedModel, response.usage, {
             provider : this.provider,
             baseUrl  : this.#baseUrl
         } );
@@ -606,10 +652,14 @@ export class MeteredDecisionModel implements DecisionModel
 
         if( span )
         {
-            applyModelCallAttributes( span, { provider : this.provider, model : this.model, response : { usage : response.usage } } );
+            applyModelCallAttributes( span, { 
+                provider : this.provider, 
+                model    : this.model, 
+                response : { usage : response.usage, model : response.model } 
+            } );
             span.recordSpend( {
                 category    : 'model',
-                subcategory : this.model,
+                subcategory : billedModel,
                 costUSD     : details.totalCost,
                 units       : response.usage.totalTokens,
                 unitType    : 'tokens'

@@ -66,6 +66,7 @@ interface RawOpenAIUsage
 
 interface OpenAIResponse
 {
+    model?: string
     choices?: OpenAIChoice[]
     usage?: RawOpenAIUsage
 }
@@ -138,6 +139,7 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
             toolCalls        : toolCalls.length > 0 ? toolCalls : undefined,
             reasoningContent : reasoning ? reasoning : undefined,
             usage,
+            model            : typeof data.model === 'string' ? data.model : undefined,
             finishReason,
             raw              : data
         } );
@@ -202,6 +204,7 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
             const deltaReasoning = delta?.reasoning_content ?? delta?.reasoning ?? undefined;
             const finishReason = this.mapFinishReason( choice?.finish_reason );
             const usage = chunkData.usage ? this.parseUsage( chunkData.usage ) : undefined;
+            const model = typeof chunkData.model === 'string' ? chunkData.model : undefined;
 
             // Yield one chunk per tool-call delta so multi-tool streams are preserved (R11).
             if( delta?.tool_calls && delta.tool_calls.length > 0 )
@@ -221,6 +224,7 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
                             },
                             finishReason,
                             usage,
+                            model,
                             raw : chunkData
                         } );
                 }
@@ -232,6 +236,7 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
                         deltaReasoningContent : deltaReasoning ? deltaReasoning : undefined,
                         finishReason,
                         usage,
+                        model,
                         raw                   : chunkData
                     } );
             }

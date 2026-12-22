@@ -33,6 +33,7 @@ describe( 'GeminiProviderAdapter', () =>
                     finishReason : 'STOP'
                 }
             ],
+                modelVersion  : 'gemini-2.5-flash',
                 usageMetadata : 
             {
                 promptTokenCount        : 25,
@@ -64,6 +65,7 @@ describe( 'GeminiProviderAdapter', () =>
 
         expect( res.content ).toBe( 'Gemini 2.5 Flash response' );
         expect( res.role ).toBe( 'assistant' );
+        expect( res.model ).toBe( 'gemini-2.5-flash' );
         expect( res.finishReason ).toBe( 'stop' );
         expect( res.raw ).toEqual( mockResponseData );
         expect( res.usage ).toEqual( {
@@ -226,8 +228,8 @@ describe( 'GeminiProviderAdapter', () =>
 
     it( 'should stream SSE chunks from Gemini streamGenerateContent', async () => 
     {
-        const chunk1 = 'data: {"candidates":[{"content":{"parts":[{"text":"Hello"}]}}]}\n\n';
-        const chunk2 = 'data: {"candidates":[{"content":{"parts":[{"text":" World"}]},"finishReason":"STOP"}],"usageMetadata":{"totalTokenCount":12}}\n\n';
+        const chunk1 = 'data: {"candidates":[{"content":{"parts":[{"text":"Hello"}]}}],"modelVersion":"gemini-2.5-flash"}\n\n';
+        const chunk2 = 'data: {"candidates":[{"content":{"parts":[{"text":" World"}]},"finishReason":"STOP"}],"usageMetadata":{"totalTokenCount":12},"modelVersion":"gemini-2.5-flash"}\n\n';
 
         const encoder = new TextEncoder();
         const stream = new ReadableStream<Uint8Array>( {
@@ -259,9 +261,11 @@ describe( 'GeminiProviderAdapter', () =>
 
         expect( chunks ).toHaveLength( 2 );
         expect( chunks[0].deltaContent ).toBe( 'Hello' );
+        expect( chunks[0].model ).toBe( 'gemini-2.5-flash' );
         expect( chunks[1].deltaContent ).toBe( ' World' );
         expect( chunks[1].usage?.totalTokens ).toBe( 12 );
         expect( chunks[1].finishReason ).toBe( 'stop' );
+        expect( chunks[1].model ).toBe( 'gemini-2.5-flash' );
     } );
 
     it( 'throws when the stream ends without finishReason (R44)', async () => 

@@ -150,6 +150,11 @@ export type ModelResponse =
          * Metering must record a spend gap (R2/R57), never treat as free.
          */
         usageMissing? : true
+        /**
+         * Model id the provider actually served (may differ from the requested alias on redirects).
+         * Metering bills this when present.
+         */
+        model?       : string
         finishReason : 'stop' | 'tool_calls' | 'length' | 'content_filter' | 'error' | 'other'
         raw          : unknown
     }
@@ -169,6 +174,8 @@ export type ModelStreamChunk =
         /** Terminal chunk only: parsed and schema-validated output when `outputSchema` was requested. */
         structured?   : unknown
         usage?        : UsageMetrics
+        /** Served model id when the provider includes it on this chunk (e.g. Gemini `modelVersion`). */
+        model?        : string
         finishReason? : 'stop' | 'tool_calls' | 'length' | 'content_filter' | 'error' | 'other'
         raw?          : unknown
     }

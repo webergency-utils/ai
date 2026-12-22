@@ -344,6 +344,53 @@ describe( 'MeteredModel', () =>
         expect( tracker.records ).toHaveLength( 0 );
         expect( warnings.some( ( w ) => {return w.code === 'spend_gap';} ) ).toBe( true );
     } );
+
+    it( 'bills the served model and learns a request→served redirect', async () => 
+    {
+        const registry = new PricingRegistry();
+        const tracker = new SpendTracker( {
+            calculator : new SpendCalculator( registry )
+        } );
+
+        const metered = createMeteredModel( {
+            provider : 'gemini',
+            model    : 'gemini-legacy-flash',
+            async generate(): Promise<ModelResponse>
+            {
+                return {
+                    content      : 'ok',
+                    role         : 'assistant',
+                    finishReason : 'stop',
+                    model        : 'gemini-3.6-flash',
+                    usage        : tinyUsage( 1_000 ),
+                    raw          : {}
+                };
+            },
+            async* stream()
+            {
+                yield* [];
+            }
+        }, { tracker } );
+
+        await metered.generate( { messages : [ { role : 'user', content : 'hi' } ] } );
+
+        expect( tracker.records ).toHaveLength( 1 );
+        expect( tracker.records[0].model ).toBe( 'gemini-3.6-flash' );
+        expect( tracker.records[0].pricingKey ).toBe( 'gemini:gemini-3.6-flash' );
+
+        const learned = registry.resolve( {
+            provider : 'gemini',
+            model    : 'gemini-legacy-flash'
+        } );
+
+        expect( learned.status ).toBe( 'priced' );
+
+        if( learned.status === 'priced' )
+        {
+            expect( learned.key ).toBe( 'gemini:gemini-3.6-flash' );
+            expect( learned.pricing.inputPerMillion ).toBe( 1.50 );
+        }
+    } );
 } );
 
 describe( 'defaultPricingRegistry snapshot/date matching', () => 
@@ -356,5 +403,72 @@ describe( 'defaultPricingRegistry snapshot/date matching', () =>
         } );
 
         expect( priced.status ).toBe( 'priced' );
+    } );
+
+    it( 'prices discontinued gemini-3.5-flash at gemini-3.6-flash rates', () => 
+    {
+        const redirected = defaultPricingRegistry.resolve( {
+            provider : 'gemini',
+            model    : 'gemini-3.5-flash'
+        } );
+        const served = defaultPricingRegistry.resolve( {
+            provider : 'gemini',
+            model    : 'gemini-3.6-flash'
+        } );
+
+        expect( redirected.status ).toBe( 'priced' );
+        expect( served.status ).toBe( 'priced' );
+
+        if( redirected.status !== 'priced' || served.status !== 'priced' )
+        {
+            return;
+        }
+
+        expect( redirected.key ).toBe( 'gemini:gemini-3.6-flash' );
+        expect( redirected.pricing ).toEqual( served.pricing );
+        expect( redirected.pricing.inputPerMillion ).toBe( 1.50 );
+        expect( redirected.pricing.outputPerMillion ).toBe( 7.50 );
+        expect( defaultPricingRegistry.get( 'gemini-3.5-flash' ) ).toEqual(
+            defaultPricingRegistry.get( 'gemini-3.6-flash' )
+        );
+    } );
+
+    it( 'prices discontinued gemini-3.7-flash at gemini-3.8-flash rates', () => 
+    {
+        const redirected = defaultPricingRegistry.resolve( {
+            provider : 'gemini',
+            model    : 'gemini-3.7-flash'
+        } );
+
+        expect( redirected.status ).toBe( 'priced' );
+
+        if( redirected.status !== 'priced' )
+        {
+            return;
+        }
+
+        expect( redirected.key ).toBe( 'gemini:gemini-3.8-flash' );
+        expect( redirected.pricing.inputPerMillion ).toBe( 1.50 );
+        expect( redirected.pricing.outputPerMillion ).toBe( 7.50 );
+    } );
+
+    it( 'registerRedirect teaches a new alias from observed traffic', () => 
+    {
+        const registry = new PricingRegistry();
+
+        registry.registerRedirect( 'gemini-exp-flash', 'gemini-3.6-flash', 'gemini' );
+
+        const resolved = registry.resolve( {
+            provider : 'gemini',
+            model    : 'gemini-exp-flash'
+        } );
+
+        expect( resolved.status ).toBe( 'priced' );
+
+        if( resolved.status === 'priced' )
+        {
+            expect( resolved.key ).toBe( 'gemini:gemini-3.6-flash' );
+            expect( resolved.pricing.outputPerMillion ).toBe( 7.50 );
+        }
     } );
 } );

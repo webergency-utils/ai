@@ -109,9 +109,49 @@ export function isDefaultProviderBaseUrl( provider: string, baseUrl?: string ): 
 }
 
 /**
+ * Discontinued request IDs remapped to the model Google actually serves and bills.
+ * Applied before pricing lookup so spend uses replacement rates (e.g. 3.5 Flash → 3.6 Flash).
+ */
+export const PRICING_MODEL_REDIRECTS: Readonly<Record<string, string>> =
+    {
+        'gemini:gemini-3.5-flash' : 'gemini:gemini-3.6-flash',
+        'gemini-3.5-flash'        : 'gemini-3.6-flash',
+        'gemini:gemini-3.7-flash' : 'gemini:gemini-3.8-flash',
+        'gemini-3.7-flash'        : 'gemini-3.8-flash'
+    };
+
+/**
+ * Resolve a discontinued model id to the id used for pricing lookup.
+ * Accepts bare (`gemini-3.5-flash`) or `provider:model` keys.
+ * Pass a registry redirect map to include learned aliases; defaults to the seed table.
+ */
+export function resolvePricingModelId( 
+    model: string, 
+    redirects: ReadonlyMap<string, string> | Readonly<Record<string, string>> = PRICING_MODEL_REDIRECTS 
+): string
+{
+    const norm = model.toLowerCase();
+
+    if( redirects instanceof Map )
+    {
+        return redirects.get( norm ) ?? norm;
+    }
+
+    return redirects[ norm ] ?? norm;
+}
+
+function bareModelId( model: string ): string
+{
+    const colon = model.indexOf( ':' );
+
+    return colon >= 0 ? model.slice( colon + 1 ) : model;
+}
+
+/**
  * Built-in prices for supported providers (R33 / R52).
  * Keys are `provider:model`. Bare model aliases are also registered for lookup.
  * DeepSeek entries use peak (cache-miss) rates.
+ * Gemini 3.x Flash list rates (post-intro); 3.5/3.7 Flash redirect via {@link PRICING_MODEL_REDIRECTS}.
  */
 export const DEFAULT_PRICING: Record<string, ModelPricing> = 
     {
@@ -177,6 +217,24 @@ export const DEFAULT_PRICING: Record<string, ModelPricing> =
             cacheWrite1hPerMillion : 30.00
         },
 
+        'gemini:gemini-3.8-flash' : {
+            provider            : 'gemini',
+            inputPerMillion     : 1.50,
+            outputPerMillion    : 7.50,
+            cacheReadPerMillion : 0.15
+        },
+        'gemini:gemini-3.6-flash' : {
+            provider            : 'gemini',
+            inputPerMillion     : 1.50,
+            outputPerMillion    : 7.50,
+            cacheReadPerMillion : 0.15
+        },
+        'gemini:gemini-3.5-flash-lite' : {
+            provider            : 'gemini',
+            inputPerMillion     : 0.30,
+            outputPerMillion    : 2.50,
+            cacheReadPerMillion : 0.03
+        },
         'gemini:gemini-2.5-flash' : {
             provider            : 'gemini',
             inputPerMillion     : 0.15,
@@ -277,6 +335,7 @@ const EXPANDED_DEFAULTS = expandDefaultAliases( DEFAULT_PRICING );
 export class PricingRegistry
 {
     readonly #prices    = new Map<string, ModelPricing>();
+    readonly #redirects = new Map<string, string>( Object.entries( PRICING_MODEL_REDIRECTS ) );
     readonly #listeners = new Set<PricingChangeListener>();
 
     constructor()
@@ -284,6 +343,51 @@ export class PricingRegistry
         for( const [ model, pricing ] of Object.entries( EXPANDED_DEFAULTS ) )
         {
             this.#prices.set( model.toLowerCase(), pricing );
+        }
+    }
+
+    /**
+     * Record that requests for `from` are served/billed as `to`.
+     * Registers bare and `provider:model` keys, copies pricing from `to` when known,
+     * and emits `change` via {@link register}.
+     */
+    public registerRedirect( from: string, to: string, provider?: string ): void
+    {
+        const fromBare = bareModelId( from.toLowerCase() );
+        const toBare = bareModelId( to.toLowerCase() );
+
+        if( !fromBare || !toBare || fromBare === toBare )
+        {
+            return;
+        }
+
+        const fromProvider = provider?.toLowerCase()
+            ?? ( from.includes( ':' ) ? from.slice( 0, from.indexOf( ':' ) ).toLowerCase() : undefined );
+        const toProvider = to.includes( ':' ) ? to.slice( 0, to.indexOf( ':' ) ).toLowerCase() : undefined;
+        const prov = fromProvider ?? toProvider;
+
+        this.#redirects.set( fromBare, toBare );
+
+        if( prov )
+        {
+            this.#redirects.set( pricingKey( prov, fromBare ), pricingKey( prov, toBare ) );
+        }
+
+        const servedKey = prov ? pricingKey( prov, toBare ) : toBare;
+        const servedPricing = this.#prices.get( servedKey )
+            ?? this.#prices.get( toBare )
+            ?? this.get( toBare );
+
+        if( !servedPricing )
+        {
+            return;
+        }
+
+        this.register( fromBare, servedPricing );
+
+        if( prov )
+        {
+            this.register( pricingKey( prov, fromBare ), servedPricing );
         }
     }
 
@@ -354,10 +458,11 @@ export class PricingRegistry
     /**
      * Exact name, then longest priced prefix whose remainder is a recognized
      * snapshot/date suffix (R25, R51). Unlisted siblings are not matched.
+     * Discontinued ids are remapped via {@link resolvePricingModelId} first.
      */
     public get( model: string ): ModelPricing | undefined
     {
-        const norm = model.toLowerCase();
+        const norm = resolvePricingModelId( model, this.#redirects );
 
         if( this.#prices.has( norm ) )
         {
@@ -400,7 +505,10 @@ export class PricingRegistry
     public resolve( identity: PricingIdentity ): PricingResolution
     {
         const provider = identity.provider.toLowerCase();
-        const model = identity.model.toLowerCase();
+        const requested = identity.model.toLowerCase();
+        const redirected = resolvePricingModelId( pricingKey( provider, requested ), this.#redirects );
+        const colon = redirected.indexOf( ':' );
+        const model = colon >= 0 ? redirected.slice( colon + 1 ) : redirected;
         const customBase = identity.baseUrl !== undefined 
             && identity.baseUrl !== '' 
             && !isDefaultProviderBaseUrl( provider, identity.baseUrl );

@@ -8,6 +8,11 @@ Versions before 1.0.0 may include breaking changes in minor releases.
 
 ## [Unreleased]
 
+### Changed
+
+- Gemini spend: price `gemini-3.5-flash` / `gemini-3.7-flash` at their live replacements (`gemini-3.6-flash` / `gemini-3.8-flash`); add list rates for 3.6, 3.8, and `gemini-3.5-flash-lite`.
+- Metering bills the provider-served model id when present (`ModelResponse.model` / stream chunks) and learns request→served redirects into `PricingRegistry`.
+
 ## [0.1.0] - Unreleased
 
 First public release.

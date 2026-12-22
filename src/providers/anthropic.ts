@@ -41,6 +41,7 @@ interface RawAnthropicResponse
     id?: string
     type?: string
     role?: string
+    model?: string
     content?: RawAnthropicContentBlock[]
     stop_reason?: string
     usage?: RawAnthropicUsage
@@ -136,6 +137,7 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
             role      : 'assistant',
             toolCalls : toolCalls.length > 0 ? toolCalls : undefined,
             usage,
+            model     : typeof data.model === 'string' ? data.model : undefined,
             finishReason,
             raw       : data
         } );
@@ -179,6 +181,7 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
         const activeToolCalls = new Map<number, { id: string, name: string }>();
         const structuredBlocks = new Set<number>();
         let sawMessageStop = false;
+        let servedModel: string | undefined;
 
         for await ( const event of parseSSEStream( response.body ) )
         {
@@ -231,6 +234,11 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
             if( eventType === 'message_start' )
             {
                 const msg = eventData.message as Record<string, unknown> | undefined;
+
+                if( typeof msg?.model === 'string' )
+                {
+                    servedModel = msg.model;
+                }
 
                 if( msg?.usage )
                 {
@@ -314,6 +322,7 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
                     {
                         finishReason : structuredBlocks.size > 0 && mapped === 'tool_calls' ? 'stop' : mapped,
                         usage        : this.parseUsage( accumulatedUsage ),
+                        model        : servedModel,
                         raw          : eventData
                     } );
                 continue;

@@ -16,6 +16,7 @@ export const GENAI_ATTR =
         REQUEST_MAX_TOKENS             : 'gen_ai.request.max_tokens',
         REQUEST_TOP_P                  : 'gen_ai.request.top_p',
         RESPONSE_FINISH_REASONS        : 'gen_ai.response.finish_reasons',
+        RESPONSE_MODEL                 : 'gen_ai.response.model',
         USAGE_INPUT_TOKENS             : 'gen_ai.usage.input_tokens',
         USAGE_OUTPUT_TOKENS            : 'gen_ai.usage.output_tokens',
         USAGE_PROMPT_TOKENS_LEGACY     : 'gen_ai.usage.prompt_tokens',
@@ -73,6 +74,8 @@ export interface GenAIModelRequestInfo
 export interface GenAIModelResponseInfo
 {
     finishReason? : string
+    /** Model id the provider actually served (may differ from the request). */
+    model?        : string
     usage?        : 
     {
         promptTokens?            : number
@@ -130,6 +133,11 @@ export function applyModelCallAttributes( span: Span, info: ModelCallAttributes 
     if( response.finishReason )
     {
         span.setAttribute( GENAI_ATTR.RESPONSE_FINISH_REASONS, [ response.finishReason ] );
+    }
+
+    if( response.model )
+    {
+        span.setAttribute( GENAI_ATTR.RESPONSE_MODEL, response.model );
     }
 
     setFinite( span, GENAI_ATTR.EMBEDDINGS_DIMENSIONS, response.dimensions );
