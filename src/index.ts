@@ -17,3 +17,5 @@ export * from './media/index.js';
 export * from './realtime/index.js';
 export * from './swarm/index.js';
 export * from './ui/index.js';
+export * from './boost/index.js';
+export * from './memory/index.js';

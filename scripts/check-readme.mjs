@@ -43,7 +43,7 @@ if( snippets.length )
         const target = ( sub ) => ( typesFrom === 'src' ? `${ root }/src/${ sub }` : `${ root }/dist/${ sub }` ).replace( /\\/g, '/' );
         const mapping = { '@webergency-utils/ai' : [ target( 'index' ) ] };
 
-        for( const sub of [ 'core', 'providers', 'storage', 'mcp', 'spend', 'agent', 'workflow', 'trace', 'batch', 'testing', 'media', 'realtime' ] )
+        for( const sub of [ 'core', 'providers', 'storage', 'mcp', 'spend', 'agent', 'workflow', 'trace', 'batch', 'testing', 'media', 'realtime', 'swarm', 'ui', 'boost', 'memory', 'factory', 'plugin' ] )
         {
             mapping[`@webergency-utils/ai/${ sub }`] = [ target( `${ sub }/index` ) ];
         }

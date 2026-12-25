@@ -104,6 +104,38 @@ export interface AgentRunOptions
     clientTools?    : ToolDefinition[]
     /** Initial shared UI/run state snapshot merged with any checkpoint state. */
     state?          : Record<string, unknown>
+    /** Live steering queue injected between turns without aborting the active run. */
+    steering?       : SteeringQueue
+}
+
+export class SteeringQueue
+{
+    readonly #queue : ChatMessage[] = [];
+
+    public get size(): number
+    {
+        return this.#queue.length;
+    }
+
+    public push( message: string | ChatMessage ): void
+    {
+        this.#queue.push( typeof message === 'string' ? { role : 'user', content : message } : message );
+    }
+
+    public drain(): ChatMessage[]
+    {
+        if( this.#queue.length === 0 ){return [];}
+
+        return this.#queue.splice( 0, this.#queue.length );
+    }
+}
+
+export interface AgentRunHandle
+{
+    readonly events : AsyncGenerator<AgentEvent, void>
+    readonly result : Promise<AgentResult>
+    steer( message: string | ChatMessage ): void
+    abort( reason?: unknown ): void
 }
 
 export interface AgentResumeOptions extends Omit<AgentRunOptions, 'threadId' | 'interrupted'>
@@ -458,6 +490,79 @@ export class Agent
     public resumeStream( threadId: string, options: AgentResumeOptions = {} ): AsyncGenerator<AgentEvent, void>
     {
         return this.#drive( ( signal, emit ) => {return this.#startResume( threadId, options, signal, emit, true );}, options.signal );
+    }
+
+    /**
+     * Starts a streaming run returning a handle that lets callers `steer()` messages
+     * between turns or `abort()` the run without tearing down the session.
+     */
+    public start( input: string | ChatMessage[], options: AgentRunOptions = {} ): AgentRunHandle
+    {
+        const controller = new AbortController();
+        const steering = options.steering ?? new SteeringQueue();
+        const link = () => {controller.abort( options.signal?.reason );};
+
+        if( options.signal?.aborted )
+        {
+            link();
+        }
+        else
+        {
+            options.signal?.addEventListener( 'abort', link, { once : true } );
+        }
+
+        let resolveResult!: ( value: AgentResult ) => void;
+        let rejectResult!: ( reason: unknown ) => void;
+        const result = new Promise<AgentResult>( ( resolve, reject ) =>
+        {
+            resolveResult = resolve;
+            rejectResult = reject;
+        } );
+
+        // Prevent unhandledRejection if the caller only consumes `events`.
+        result.catch( () => {} );
+
+        const rawEvents = this.runStream( input, { ...options, steering, signal : controller.signal } );
+
+        async function* wrappedEvents(): AsyncGenerator<AgentEvent, void>
+        {
+            let finished = false;
+
+            try
+            {
+                for await ( const event of rawEvents )
+                {
+                    if( event.type === 'finish' )
+                    {
+                        finished = true;
+                        resolveResult( event.result );
+                    }
+
+                    yield event;
+                }
+
+                if( !finished )
+                {
+                    rejectResult( new CancelledError( 'Agent run ended without a finish event' ) );
+                }
+            }
+            catch( err: unknown )
+            {
+                rejectResult( err );
+                throw err;
+            }
+            finally
+            {
+                options.signal?.removeEventListener( 'abort', link );
+            }
+        }
+
+        return {
+            events : wrappedEvents(),
+            result,
+            steer  : ( message: string | ChatMessage ) => {steering.push( message );},
+            abort  : ( reason?: unknown ) => {controller.abort( reason ?? new CancelledError( 'Agent run aborted' ) );}
+        };
     }
 
     /** Wraps this agent as a {@link Tool} so a parent agent can delegate tasks to it. */
@@ -1286,6 +1391,20 @@ export class Agent
                                 stepSpan.setAttribute( 'step.index', stepIndex );
                                 emit( { type : 'step:start', step : stepIndex } );
 
+                                if( options.steering && options.steering.size > 0 )
+                                {
+                                    const steered = options.steering.drain();
+
+                                    for( const msg of steered )
+                                    {
+                                        messages.push( msg );
+                                        emit( { type : 'agent:steer', step : stepIndex, message : msg } );
+                                    }
+
+                                    safeLength = messages.length;
+                                    await save( 'running' );
+                                }
+
                                 if( this.#compactor )
                                 {
                                     const originalMessages = messages.length;
@@ -1494,6 +1613,24 @@ export class Agent
                                     content : finalText,
                                     ...( response.providerMetadata !== undefined ? { providerMetadata : response.providerMetadata } : {} )
                                 } );
+
+                                if( options.steering && options.steering.size > 0 )
+                                {
+                                    const steered = options.steering.drain();
+
+                                    for( const msg of steered )
+                                    {
+                                        messages.push( msg );
+                                        emit( { type : 'agent:steer', step : stepIndex, message : msg } );
+                                    }
+
+                                    safeLength = messages.length;
+                                    await save( 'running' );
+                                    emit( { type : 'step:finish', step : stepIndex, usage : response.usage, finishReason : response.finishReason, toolCalls : 0 } );
+
+                                    return true;
+                                }
+
                                 status = 'completed';
                                 await save( 'completed' );
 

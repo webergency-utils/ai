@@ -3,6 +3,7 @@ import { validateSchema } from '@webergency-utils/typechecker';
 import type { ToolDefinition, MessageAttachment } from '../core/types.js';
 import { AIError, InvalidInputError } from '../core/error.js';
 import type { JsonPatchOp } from '../core/json-patch.js';
+import { isStandardSchema, type StandardSchemaLike, type TypedJsonSchema } from '../core/schema.js';
 import type { ExecutionContext } from './context.js';
 
 export const TOOL_OUTPUT_SYMBOL = Symbol.for( '@webergency-utils/ai/tool-output' );
@@ -77,11 +78,19 @@ export interface ToolRunOptions
 export type ToolExecutor<TArgs = Record<string, unknown>, TResult = unknown> = 
     ( args: TArgs, context?: ExecutionContext, options?: ToolRunOptions ) => Promise<TResult>;
 
+export type ToolParametersSchema<TArgs = unknown> =
+    | JsonSchema
+    | Record<string, unknown>
+    | TypedJsonSchema<TArgs>
+    | StandardSchemaLike<unknown, TArgs>;
+
 export interface ToolConfig<TArgs = Record<string, unknown>, TResult = unknown>
 {
     name             : string
     description      : string
-    parameters       : JsonSchema | Record<string, unknown>
+    parameters       : ToolParametersSchema<TArgs>
+    /** Optional JSON Schema emitted to models when `parameters` is a Standard Schema object without `.jsonSchema`. */
+    jsonSchema?      : JsonSchema | Record<string, unknown>
     execute?         : ToolExecutor<TArgs, TResult>
     /** `'server'` (default) runs `execute` in the agent loop; `'client'` pauses the run with an interrupt for frontend execution. */
     execution?       : ToolExecutionMode
@@ -105,10 +114,11 @@ export class Tool<TArgs = any, TResult = unknown>
 {
     public readonly name            : string;
     public readonly description     : string;
-    public readonly parameters      : JsonSchema | Record<string, unknown>;
+    public readonly parameters      : ToolParametersSchema<TArgs>;
     public readonly execution       : ToolExecutionMode;
     public readonly requireApproval : boolean;
     public readonly parallelSafe    : boolean;
+    readonly #jsonSchema?           : JsonSchema | Record<string, unknown>;
     readonly #executor?             : ToolExecutor<TArgs, TResult>;
 
     constructor( config: ToolConfig<TArgs, TResult> )
@@ -119,6 +129,7 @@ export class Tool<TArgs = any, TResult = unknown>
         this.execution = config.execution ?? 'server';
         this.requireApproval = config.requireApproval ?? false;
         this.parallelSafe = config.parallelSafe ?? true;
+        this.#jsonSchema = config.jsonSchema;
 
         if( this.execution !== 'client' && typeof config.execute !== 'function' )
         {
@@ -137,7 +148,32 @@ export class Tool<TArgs = any, TResult = unknown>
 
         let validArgs: TArgs;
 
-        if( this.parameters && typeof this.parameters === 'object' && Object.keys( this.parameters ).length > 0 )
+        if( isStandardSchema( this.parameters ) )
+        {
+            const stdResult = await this.parameters[ '~standard' ].validate( rawArgs );
+
+            if( stdResult.issues && stdResult.issues.length > 0 )
+            {
+                const errorMsg = stdResult.issues
+                    .map( ( issue ) =>
+                    {
+                        const pathText = issue.path && issue.path.length > 0
+                            ? issue.path.map( ( seg ) => {return typeof seg === 'object' && seg !== null ? String( seg.key ) : String( seg );} ).join( '.' )
+                            : 'root';
+
+                        return `${pathText}: ${issue.message}`;
+                    } )
+                    .join( ', ' );
+
+                throw new InvalidInputError(
+                    `Invalid arguments for tool '${this.name}': ${errorMsg}`,
+                    stdResult.issues
+                );
+            }
+
+            validArgs = ( stdResult as { value : TArgs } ).value;
+        }
+        else if( this.parameters && typeof this.parameters === 'object' && Object.keys( this.parameters ).length > 0 )
         {
             const validation = validateSchema<TArgs>( this.parameters as JsonSchema, rawArgs, 'strip' );
 
@@ -165,14 +201,24 @@ export class Tool<TArgs = any, TResult = unknown>
 
     public toDefinition(): ToolDefinition
     {
+        const parameters = isStandardSchema( this.parameters )
+            ? ( this.#jsonSchema ?? this.parameters.jsonSchema ?? { type : 'object', properties : {} } )
+            : this.parameters;
+
         return {
             name        : this.name,
             description : this.description,
-            parameters  : this.parameters
+            parameters
         };
     }
 }
 
+export function createTool<TArgs, TResult = unknown>(
+    config: Omit<ToolConfig<TArgs, TResult>, 'parameters'> & { parameters : TypedJsonSchema<TArgs> | StandardSchemaLike<unknown, TArgs> }
+): Tool<TArgs, TResult>;
+export function createTool<TArgs = Record<string, unknown>, TResult = unknown>( 
+    config: ToolConfig<TArgs, TResult> 
+): Tool<TArgs, TResult>;
 export function createTool<TArgs = Record<string, unknown>, TResult = unknown>( 
     config: ToolConfig<TArgs, TResult> 
 ): Tool<TArgs, TResult>

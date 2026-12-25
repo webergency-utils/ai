@@ -17,7 +17,11 @@ const EXPECTED = {
     './media'     : [ 'createImageModel', 'createSpeechModel' ],
     './realtime'  : [ 'createRealtimeSession' ],
     './swarm'     : [ 'MessageBoard', 'TaskBoard', 'SwarmSupervisor' ],
-    './ui'        : [ 'toUIEvents', 'formatWireEvent', 'encodeSSE', 'decodeSSE', 'createUIHandler', 'applyJsonPatch', 'diffJsonPatch' ]
+    './ui'        : [ 'toUIEvents', 'formatWireEvent', 'encodeSSE', 'decodeSSE', 'createUIHandler', 'applyJsonPatch', 'diffJsonPatch' ],
+    './boost'     : [ 'runVerifyLoop', 'runBakeoff', 'PlanExecuteRunner', 'createPlanExecuteRunner' ],
+    './memory'    : [ 'AgentMemory' ],
+    './factory'   : [ 'WorktreeManager', 'ProcessManager', 'createWorkspaceTools', 'FactoryScheduler', 'matchesCron' ],
+    './plugin'    : [ 'transformToolSource', 'createToolSchemaPlugin' ]
 };
 
 const NAME = '@webergency-utils/ai';

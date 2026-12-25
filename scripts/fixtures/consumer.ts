@@ -15,6 +15,10 @@ import { createImageModel, createSpeechModel } from '@webergency-utils/ai/media'
 import { createRealtimeSession } from '@webergency-utils/ai/realtime';
 import { MessageBoard, TaskBoard, SwarmSupervisor } from '@webergency-utils/ai/swarm';
 import { toUIEvents, formatWireEvent, encodeSSE, decodeSSE, createUIHandler, applyJsonPatch, diffJsonPatch } from '@webergency-utils/ai/ui';
+import { runVerifyLoop, runBakeoff, PlanExecuteRunner, createPlanExecuteRunner } from '@webergency-utils/ai/boost';
+import { AgentMemory } from '@webergency-utils/ai/memory';
+import { WorktreeManager, ProcessManager, createWorkspaceTools, FactoryScheduler, matchesCron } from '@webergency-utils/ai/factory';
+import { transformToolSource, createToolSchemaPlugin } from '@webergency-utils/ai/plugin';
 import pkg from '@webergency-utils/ai/package.json' with { type: 'json' };
 
 const model: LanguageModel = createModel( { provider : 'openai', model : 'gpt-4o', apiKey : 'k' } );
@@ -41,5 +45,9 @@ export const used = [
     createRealtimeSession,
     MessageBoard, TaskBoard, SwarmSupervisor,
     toUIEvents, formatWireEvent, encodeSSE, decodeSSE, createUIHandler, applyJsonPatch, diffJsonPatch,
+    runVerifyLoop, runBakeoff, PlanExecuteRunner, createPlanExecuteRunner,
+    AgentMemory,
+    WorktreeManager, ProcessManager, createWorkspaceTools, FactoryScheduler, matchesCron,
+    transformToolSource, createToolSchemaPlugin,
     pkg.version
 ];

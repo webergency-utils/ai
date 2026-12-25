@@ -1,4 +1,4 @@
-import type { MessageAttachment, ToolCall, UsageMetrics, ModelResponse } from '../core/types.js';
+import type { ChatMessage, MessageAttachment, ToolCall, UsageMetrics, ModelResponse } from '../core/types.js';
 import type { JsonPatchOp } from '../core/json-patch.js';
 import type { AgentResult } from './agent.js';
 import type { AgentInterrupt } from './checkpoint.js';
@@ -28,6 +28,7 @@ export type AgentEvent =
     | { type : 'activity:snapshot', id : string, kind : string, content : Record<string, unknown> }
     | { type : 'activity:delta',    id : string, kind : string, delta : JsonPatchOp[] }
     | { type : 'agent:interrupt',   step : number, interrupt : AgentInterrupt }
+    | { type : 'agent:steer',       step : number, message : ChatMessage }
     | { type : 'step:finish',       step : number, usage? : UsageMetrics, finishReason? : ModelResponse['finishReason'], toolCalls : number }
     | { type : 'agent:compact',     step : number, originalMessages : number, compactedMessages : number, estimatedTokensBefore : number, estimatedTokensAfter : number, preservedPrefixCount : number }
     | { type : 'finish',            result : AgentResult };

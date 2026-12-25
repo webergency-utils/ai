@@ -11,6 +11,7 @@ export type UIEvent =
     | { type : 'run:start',         threadId : string, runId : string }
     | { type : 'run:finish',        threadId : string, runId : string, status : AgentRunStatus, result? : AgentResult }
     | { type : 'run:interrupt',     threadId : string, runId : string, interrupt : AgentInterrupt }
+    | { type : 'run:steer',         step : number, message : ChatMessage }
     | { type : 'run:error',         threadId : string, runId : string, message : string, code? : string }
     | { type : 'step:start',        step : number }
     | { type : 'step:finish',       step : number, toolCalls : number, finishReason? : string }

@@ -167,6 +167,10 @@ export async function* toUIEvents(
                 yield { type : 'run:interrupt', threadId, runId, interrupt : event.interrupt };
                 ended = true;
             }
+            else if( event.type === 'agent:steer' )
+            {
+                yield { type : 'run:steer', step : event.step, message : event.message };
+            }
             else if( event.type === 'step:finish' )
             {
                 yield* closeReasoning();

@@ -131,4 +131,43 @@ export function toJsonSchema( schemaInput?: JsonSchema | Record<string, unknown>
     return result;
 }
 
+export type TypedJsonSchema<T> = JsonSchema & { readonly __typedSchema? : T };
+
+export function typedSchema<T>( input: JsonSchema ): TypedJsonSchema<T>
+{
+    return input as TypedJsonSchema<T>;
+}
+
+export interface StandardSchemaIssue
+{
+    message : string
+    path?   : ReadonlyArray<PropertyKey | { key : PropertyKey }>
+}
+
+export type StandardSchemaResult<TOutput> =
+    | { value : TOutput, issues? : undefined }
+    | { issues : ReadonlyArray<StandardSchemaIssue> };
+
+export interface StandardSchemaLike<TInput = unknown, TOutput = TInput>
+{
+    readonly '~standard' : {
+        readonly version  : 1
+        readonly vendor   : string
+        readonly validate : ( value: unknown ) => StandardSchemaResult<TOutput> | Promise<StandardSchemaResult<TOutput>>
+        readonly types?   : { readonly input : TInput, readonly output : TOutput }
+    }
+    readonly jsonSchema? : JsonSchema | Record<string, unknown>
+}
+
+export function isStandardSchema( value: unknown ): value is StandardSchemaLike
+{
+    return typeof value === 'object'
+        && value !== null
+        && '~standard' in value
+        && typeof ( value as { '~standard'? : unknown } )[ '~standard' ] === 'object'
+        && ( value as { '~standard'? : { version? : unknown } } )[ '~standard' ] !== null
+        && ( value as { '~standard' : { version : unknown } } )[ '~standard' ].version === 1
+        && typeof ( value as { '~standard' : { validate? : unknown } } )[ '~standard' ].validate === 'function';
+}
+
 export const zodToJsonSchema = toJsonSchema;

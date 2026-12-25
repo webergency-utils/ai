@@ -27,6 +27,19 @@ Versions before 1.0.0 may include breaking changes in minor releases.
   - `@webergency-utils/ai/testing`: `MockLanguageModel` (`createMockModel`), `RecordedLanguageModel` (`createRecordedModel` with secret scrubbing and drift checks), and `runEval` with `exactMatchScorer`, `containsScorer`, `schemaScorer`, and `decisionScorer`.
   - `@webergency-utils/ai/media`: `createImageModel` and `createSpeechModel` native `fetch` adapters for OpenAI and Gemini.
   - `@webergency-utils/ai/realtime`: `createRealtimeSession`, `OpenAIRealtimeSession`, and `GeminiLiveSession` with portable `WebSocketLike` factory support.
+- Harness v2, Multi-Agent Swarm, UI Protocol, Boost, Memory, Software Factory & Tool-Schema Plugin:
+  - Hierarchical `SpendTracker` rollup (`parent`, `rollup`, `createChildTracker`, `isDescendantOf`) with recursive ancestor pre-flight budget enforcement and `Agent` double-count prevention.
+  - `Agent` dynamic model/toolset phases (`phases`, `initialPhase`, `setModel`, `setTools`, `addTool`, `removeTool`, `setPhase`, `phase:change`), composable lifecycle hooks (`composeHooks`: `beforeModelCall`, `afterModelCall`, `beforeToolCall`, `afterToolCall`, `onCompact`, `onError`), live mid-run steering (`SteeringQueue`, `agent.start()` / `AgentRunHandle`, `agent:steer`), and `CheckpointManager.forkThread()`.
+  - Multimodal tool outputs (`toolOutput`, `isToolOutput`) across OpenAI, OpenAI Responses, Anthropic, Gemini, and Gemini Interactions; `tool:progress` events; `IFileStore` artifact offloading (`offloadToolOutput`, `tool:offload`).
+  - Zero-dependency RFC 6902 JSON Patch (`applyJsonPatch`, `diffJsonPatch`, `parseJsonPointer`, `escapeJsonPointer`, `unescapeJsonPointer`) in `@webergency-utils/ai/core` and `@webergency-utils/ai/ui`.
+  - Streaming tool-call arguments (`streamToolArgs`), client/frontend tools (`createClientTool`, `execution : 'client'`), approval interrupts (`requireApproval`, `'awaiting_input'`, `resume` `toolResults`/`approvals`), and reactive shared state/activity events (`state:snapshot`/`delta`, `activity:snapshot`/`delta`).
+  - Zero-boilerplate tool typing (`typedSchema`, `StandardSchemaLike`, `isStandardSchema`, inferred `createTool` overloads).
+  - `@webergency-utils/ai/swarm`: `MessageBoard`, `TaskBoard` (atomic CAS leases), and `SwarmSupervisor` (roster, sharded fan-out, checkpoint forking, hot model switching).
+  - `@webergency-utils/ai/ui`: `toUIEvents`, `formatWireEvent` (`'ui' | 'ag-ui'`), `swarmEventToUIEvent`, `encodeSSE`/`decodeSSE`, and Web-Standard `createUIHandler`.
+  - `@webergency-utils/ai/boost`: `runVerifyLoop`, `createDecisionVerifier`, `runBakeoff`, and `PlanExecuteRunner` (`createPlanExecuteRunner`).
+  - `@webergency-utils/ai/memory`: `AgentMemory` (episodic/semantic/procedural, deduplication, TTL/decay, vector + lexical recall, `distill`, `asHooks`).
+  - `@webergency-utils/ai/factory`: `WorktreeManager`, `ProcessManager`, root-jailed `createWorkspaceTools`, and `FactoryScheduler` (`matchesCron`).
+  - `@webergency-utils/ai/plugin`: `transformToolSource` and `createToolSchemaPlugin` (lazy `typescript` import for Vite/Rollup/esbuild/unplugin auto-extraction of tool `parameters`).
 
 ### Changed
 

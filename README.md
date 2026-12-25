@@ -1131,6 +1131,94 @@ const session = createRealtimeSession( {
 console.log( session.provider, session.model );
 ```
 
+### Harness v2, Swarm, UI, Boost, Memory & Software Factory
+
+#### `@webergency-utils/ai/swarm` — Multi-agent message board, task leases & supervisor
+
+<!-- check -->
+```typescript
+import { createModel, MemoryDocStore, SpendTracker } from '@webergency-utils/ai';
+import { MessageBoard, TaskBoard, SwarmSupervisor } from '@webergency-utils/ai/swarm';
+
+const store = new MemoryDocStore();
+const board = new MessageBoard( { store, boardId : 'demo' } );
+const taskBoard = new TaskBoard( { store, boardId : 'demo' } );
+const spendTracker = new SpendTracker( { categoryBudgets : { model : 2 } } );
+
+const supervisor = new SwarmSupervisor( {
+    store,
+    board,
+    taskBoard,
+    spendTracker,
+    defaultModel : createModel( { provider : 'openai', model : 'gpt-4o-mini' } )
+} );
+
+console.log( supervisor.status().length );
+```
+
+#### `@webergency-utils/ai/ui` — Streaming UI events, SSE & client-tool interrupts
+
+<!-- check -->
+```typescript
+import { Agent, createModel, createClientTool, CheckpointManager, MemoryDocStore } from '@webergency-utils/ai';
+import { createUIHandler } from '@webergency-utils/ai/ui';
+
+const agent = new Agent( {
+    model             : createModel( { provider : 'openai', model : 'gpt-4o-mini' } ),
+    tools             : [ createClientTool( { name : 'confirm', description : 'Ask user', parameters : {} } ) ],
+    checkpointManager : new CheckpointManager( new MemoryDocStore() )
+} );
+
+const handler = createUIHandler( agent, { format : 'ui' } );
+console.log( typeof handler );
+```
+
+#### `@webergency-utils/ai/boost` — Verify-and-repair, bakeoff & plan-execute
+
+<!-- check -->
+```typescript
+import { createModel } from '@webergency-utils/ai';
+import { createPlanExecuteRunner } from '@webergency-utils/ai/boost';
+
+const runner = createPlanExecuteRunner( {
+    plannerModel  : createModel( { provider : 'anthropic', model : 'claude-sonnet-4-5' } ),
+    executorModel : createModel( { provider : 'openai', model : 'gpt-4o-mini' } ),
+    writeToolNames : [ 'write_file' ]
+} );
+
+console.log( typeof runner.run );
+```
+
+#### `@webergency-utils/ai/memory` — Cross-session memory & hook middleware
+
+<!-- check -->
+```typescript
+import { Agent, createModel } from '@webergency-utils/ai';
+import { AgentMemory } from '@webergency-utils/ai/memory';
+
+const memory = new AgentMemory( { namespace : 'app' } );
+const agent = new Agent( {
+    model : createModel( { provider : 'openai', model : 'gpt-4o-mini' } ),
+    hooks : memory.asHooks( { recallLimit : 5 } )
+} );
+
+console.log( typeof agent.start );
+```
+
+#### `@webergency-utils/ai/factory` & `@webergency-utils/ai/plugin` — Host runtime & build-time tool schemas
+
+<!-- check -->
+```typescript
+import { WorktreeManager, ProcessManager, createWorkspaceTools, FactoryScheduler } from '@webergency-utils/ai/factory';
+import { createToolSchemaPlugin } from '@webergency-utils/ai/plugin';
+
+const tools = createWorkspaceTools( '.', { allowShell : false } );
+const scheduler = new FactoryScheduler();
+const plugin = createToolSchemaPlugin();
+
+console.log( tools.length, scheduler.list().length, plugin.name, typeof WorktreeManager, typeof ProcessManager );
+```
+
 ## Contributing & Release Checks
 
 ```bash
