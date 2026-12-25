@@ -119,10 +119,12 @@ describe( 'multimodal helpers', () =>
         } );
     } );
 
-    it( 'rejects attachments on non-user roles', () =>
+    it( 'allows attachments on user and tool roles and rejects assistant/system', () =>
     {
         expect( () => assertAttachmentRole( 'assistant', [ image() ] ) ).toThrow( InvalidInputError );
+        expect( () => assertAttachmentRole( 'system', [ image() ] ) ).toThrow( InvalidInputError );
         expect( () => assertAttachmentRole( 'user', [ image() ] ) ).not.toThrow();
+        expect( () => assertAttachmentRole( 'tool', [ image() ] ) ).not.toThrow();
         expect( () => assertAttachmentRole( 'tool', undefined ) ).not.toThrow();
     } );
 } );

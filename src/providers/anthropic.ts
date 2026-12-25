@@ -549,6 +549,10 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
 
             if( msg.role === 'tool' )
             {
+                const toolResultContent = msg.attachments && msg.attachments.length > 0
+                    ? toAnthropicBlocks( this.provider, msg.content, msg.attachments )
+                    : msg.content;
+
                 messages.push( 
                     {
                         role    : 'user',
@@ -557,7 +561,7 @@ export class AnthropicProviderAdapter extends BaseProviderAdapter
                                 {
                                     type        : 'tool_result',
                                     tool_use_id : msg.toolCallId ?? '',
-                                    content     : msg.content
+                                    content     : toolResultContent
                                 }
                             ], 
                             msg.cacheControl 

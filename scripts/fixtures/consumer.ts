@@ -13,6 +13,8 @@ import { createBatchModel, MeteredBatchModel } from '@webergency-utils/ai/batch'
 import { createMockModel, createRecordedModel, runEval } from '@webergency-utils/ai/testing';
 import { createImageModel, createSpeechModel } from '@webergency-utils/ai/media';
 import { createRealtimeSession } from '@webergency-utils/ai/realtime';
+import { MessageBoard, TaskBoard, SwarmSupervisor } from '@webergency-utils/ai/swarm';
+import { toUIEvents, formatWireEvent, encodeSSE, decodeSSE, createUIHandler, applyJsonPatch, diffJsonPatch } from '@webergency-utils/ai/ui';
 import pkg from '@webergency-utils/ai/package.json' with { type: 'json' };
 
 const model: LanguageModel = createModel( { provider : 'openai', model : 'gpt-4o', apiKey : 'k' } );
@@ -37,5 +39,7 @@ export const used = [
     createMockModel, createRecordedModel, runEval,
     createImageModel, createSpeechModel,
     createRealtimeSession,
+    MessageBoard, TaskBoard, SwarmSupervisor,
+    toUIEvents, formatWireEvent, encodeSSE, decodeSSE, createUIHandler, applyJsonPatch, diffJsonPatch,
     pkg.version
 ];

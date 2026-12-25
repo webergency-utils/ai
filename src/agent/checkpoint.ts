@@ -6,6 +6,7 @@ export type AgentRunStatus =
     | 'running' 
     | 'completed' 
     | 'interrupted' 
+    | 'awaiting_input'
     | 'abandoned'
     | 'step_limit'
     | 'blocked';
@@ -17,22 +18,30 @@ export interface PendingToolCall
     arguments : Record<string, unknown>
 }
 
+export interface AgentInterrupt
+{
+    kind      : 'client_tool' | 'approval'
+    toolCalls : PendingToolCall[]
+    reason?   : string
+}
+
 export interface ICheckpoint
 {
-    id               : string
-    threadId         : string
-    runId            : string
-    sequence         : number
-    stepIndex        : number
-    runStepCount     : number
-    timestamp        : number
-    messages         : ChatMessage[]
-    state            : Record<string, unknown>
-    spendUSD         : number
-    status           : AgentRunStatus
-    originalInput?   : string | ChatMessage[]
-    pendingToolCalls?: PendingToolCall[]
-    completedToolIds?: string[]
+    id                : string
+    threadId          : string
+    runId             : string
+    sequence          : number
+    stepIndex         : number
+    runStepCount      : number
+    timestamp         : number
+    messages          : ChatMessage[]
+    state             : Record<string, unknown>
+    spendUSD          : number
+    status            : AgentRunStatus
+    originalInput?    : string | ChatMessage[]
+    pendingToolCalls? : PendingToolCall[]
+    completedToolIds? : string[]
+    interrupt?        : AgentInterrupt
 }
 
 export interface SaveCheckpointInput
@@ -49,6 +58,16 @@ export interface SaveCheckpointInput
     originalInput?    : string | ChatMessage[]
     pendingToolCalls? : PendingToolCall[]
     completedToolIds? : string[]
+    interrupt?        : AgentInterrupt
+}
+
+export interface ForkThreadOptions
+{
+    atSequence? : number
+    state?      : Record<string, unknown>
+    resetSpend? : boolean
+    status?     : AgentRunStatus
+    overwrite?  : boolean
 }
 
 const LATEST_POINTER_ATTEMPTS = 5;
@@ -132,6 +151,9 @@ export class CheckpointManager
                 : undefined,
             completedToolIds : input.completedToolIds 
                 ? [ ...input.completedToolIds ] 
+                : undefined,
+            interrupt : input.interrupt
+                ? structuredClone( input.interrupt )
                 : undefined
         };
 
@@ -200,6 +222,100 @@ export class CheckpointManager
         all.sort( ( a, b ) => {return a.sequence - b.sequence;} );
 
         return all;
+    }
+
+    public async forkThread(
+        sourceThreadId: string,
+        targetThreadId: string,
+        options: ForkThreadOptions = {}
+    ): Promise<ICheckpoint>
+    {
+        let source: ICheckpoint | null;
+
+        if( options.atSequence !== undefined )
+        {
+            const history = await this.listCheckpoints( sourceThreadId );
+
+            source = history.find( ( cp ) => {return cp.sequence === options.atSequence;} ) ?? null;
+        }
+        else
+        {
+            source = await this.getLatestCheckpoint( sourceThreadId );
+        }
+
+        if( !source )
+        {
+            throw new AIError(
+                options.atSequence !== undefined
+                    ? `No checkpoint at sequence ${options.atSequence} found for thread '${sourceThreadId}'`
+                    : `No checkpoint found for source thread '${sourceThreadId}'`,
+                'CHECKPOINT_NOT_FOUND',
+                { sourceThreadId, atSequence : options.atSequence }
+            );
+        }
+
+        if( !options.overwrite )
+        {
+            const existing = await this.getLatestCheckpoint( targetThreadId );
+
+            if( existing )
+            {
+                throw new AIError(
+                    `Target thread '${targetThreadId}' already has a checkpoint; pass overwrite: true to replace it`,
+                    'CHECKPOINT_EXISTS',
+                    { targetThreadId }
+                );
+            }
+        }
+
+        const targetStatus: AgentRunStatus = options.status ?? 'completed';
+        let messages = structuredClone( source.messages );
+        const hasPending = Boolean( source.pendingToolCalls && source.pendingToolCalls.length > 0 );
+
+        if( hasPending && targetStatus !== 'interrupted' )
+        {
+            let cutIndex = -1;
+
+            for( let i = messages.length - 1; i >= 0; i-- )
+            {
+                if( messages[ i ]!.role === 'assistant' && ( messages[ i ]!.toolCalls?.length ?? 0 ) > 0 )
+                {
+                    cutIndex = i;
+                    break;
+                }
+            }
+
+            if( cutIndex >= 0 )
+            {
+                messages = messages.slice( 0, cutIndex );
+            }
+        }
+
+        const nextState: Record<string, unknown> = {
+            ...structuredClone( source.state ),
+            ...( options.state ? structuredClone( options.state ) : {} ),
+            forkedFrom : {
+                threadId   : sourceThreadId,
+                runId      : source.runId,
+                sequence   : source.sequence,
+                checkpoint : source.id
+            }
+        };
+
+        return this.saveCheckpoint( {
+            threadId         : targetThreadId,
+            runId            : `fork_${source.runId}_${Date.now()}`,
+            sequence         : 1,
+            stepIndex        : source.stepIndex,
+            runStepCount     : 0,
+            messages,
+            state            : nextState,
+            spendUSD         : options.resetSpend ? 0 : source.spendUSD,
+            status           : targetStatus,
+            originalInput    : source.originalInput,
+            pendingToolCalls : targetStatus === 'interrupted' ? source.pendingToolCalls : undefined,
+            completedToolIds : targetStatus === 'interrupted' ? source.completedToolIds : undefined
+        } );
     }
 
     public async deleteThreadCheckpoints( threadId: string ): Promise<void>

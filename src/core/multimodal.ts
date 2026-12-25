@@ -56,14 +56,14 @@ function unsupported( provider: string, type: AttachmentType ): CapabilityError
 }
 
 /**
- * Attachments only make sense on user turns. Anything else would be dropped by
- * every wire format, so reject it instead.
+ * Attachments are supported on user turns and tool results. Assistant/system
+ * turns would be dropped by every wire format, so reject them.
  */
 export function assertAttachmentRole( role: string, attachments?: MessageAttachment[] ): void
 {
-    if( attachments && attachments.length > 0 && role !== 'user' )
+    if( attachments && attachments.length > 0 && role !== 'user' && role !== 'tool' )
     {
-        throw new InvalidInputError( `Attachments are only supported on user messages (got '${role}')` );
+        throw new InvalidInputError( `Attachments are only supported on user and tool messages (got '${role}')` );
     }
 }
 

@@ -15,3 +15,5 @@ export * from './batch/index.js';
 export * from './testing/index.js';
 export * from './media/index.js';
 export * from './realtime/index.js';
+export * from './swarm/index.js';
+export * from './ui/index.js';

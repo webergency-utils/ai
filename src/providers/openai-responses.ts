@@ -635,11 +635,15 @@ export class OpenAIResponsesAdapter extends BaseProviderAdapter
 
         if( msg.role === 'tool' )
         {
+            const output = msg.attachments && msg.attachments.length > 0
+                ? toOpenAIParts( this.provider, msg.content, msg.attachments ).map( adaptOpenAIPartToResponses )
+                : msg.content;
+
             return [
                 {
                     type    : 'function_call_output',
                     call_id : msg.toolCallId ?? '',
-                    output  : msg.content
+                    output
                 }
             ];
         }

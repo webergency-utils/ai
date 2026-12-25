@@ -15,7 +15,9 @@ const EXPECTED = {
     './batch'     : [ 'createBatchModel', 'MeteredBatchModel' ],
     './testing'   : [ 'createMockModel', 'createRecordedModel', 'runEval' ],
     './media'     : [ 'createImageModel', 'createSpeechModel' ],
-    './realtime'  : [ 'createRealtimeSession' ]
+    './realtime'  : [ 'createRealtimeSession' ],
+    './swarm'     : [ 'MessageBoard', 'TaskBoard', 'SwarmSupervisor' ],
+    './ui'        : [ 'toUIEvents', 'formatWireEvent', 'encodeSSE', 'decodeSSE', 'createUIHandler', 'applyJsonPatch', 'diffJsonPatch' ]
 };
 
 const NAME = '@webergency-utils/ai';

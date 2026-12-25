@@ -461,9 +461,34 @@ export class OpenAIProviderAdapter extends BaseProviderAdapter
             formatted.push( { role : 'system', content : systemPrompt } );
         }
 
+        const pendingToolAttachments: Array<Record<string, unknown>> = [];
+
         for( const msg of request.messages )
         {
+            if( msg.role !== 'tool' && pendingToolAttachments.length > 0 )
+            {
+                formatted.push( ...pendingToolAttachments );
+                pendingToolAttachments.length = 0;
+            }
+
             formatted.push( this.formatSingleMessage( msg ) );
+
+            if( msg.role === 'tool' && msg.attachments && msg.attachments.length > 0 )
+            {
+                pendingToolAttachments.push( {
+                    role    : 'user',
+                    content : toOpenAIParts(
+                        this.provider,
+                        `[Attachments returned by tool '${msg.name ?? msg.toolCallId ?? 'tool'}']`,
+                        msg.attachments
+                    )
+                } );
+            }
+        }
+
+        if( pendingToolAttachments.length > 0 )
+        {
+            formatted.push( ...pendingToolAttachments );
         }
 
         return formatted;

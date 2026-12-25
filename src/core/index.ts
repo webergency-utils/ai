@@ -10,3 +10,4 @@ export * from './multimodal.js';
 export * from './structured-output.js';
 export * from './embeddings.js';
 export * from './decision.js';
+export * from './json-patch.js';

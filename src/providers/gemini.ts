@@ -555,6 +555,12 @@ export class GeminiProviderAdapter extends BaseProviderAdapter
                         response : { result : msg.content }
                     }
                 } );
+
+                if( msg.attachments && msg.attachments.length > 0 )
+                {
+                    parts.push( ...toGeminiParts( this.provider, msg.attachments ) as RawGeminiPart[] );
+                }
+
                 contents.push( { role : 'user', parts } );
                 continue;
             }

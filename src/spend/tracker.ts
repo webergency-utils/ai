@@ -1,5 +1,5 @@
 import type { UsageMetrics } from '../core/types.js';
-import { BudgetRefusedError } from '../core/error.js';
+import { AIError, BudgetRefusedError } from '../core/error.js';
 import type { WarningEvent } from '../core/warning.js';
 import type { ModelPricing, PricingIdentity } from './pricing.js';
 import { type SpendDetails, SpendCalculator, defaultSpendCalculator, type CalculateSpendOptions } from './calculator.js';
@@ -20,6 +20,8 @@ export interface SpendTrackerOptions
     warningThreshold?    : number
     calculator?          : SpendCalculator
     unitPricingRegistry? : UnitCostRegistry
+    parent?              : SpendTracker
+    rollup?              : boolean
 }
 
 export interface SpendWarningEvent extends WarningEvent
@@ -53,6 +55,8 @@ export class SpendTracker
     readonly #warningThreshold: number;
     readonly #calculator: SpendCalculator;
     readonly #unitRegistry: UnitCostRegistry;
+    readonly #parent?: SpendTracker;
+    readonly #rollup: boolean;
     readonly #records: SpendDetails[] = [];
     readonly #categoryRecords: CategorySpendRecord[] = [];
     readonly #categorySpend = new Map<SpendCategory, number>();
@@ -67,6 +71,55 @@ export class SpendTracker
         this.#warningThreshold = options.warningThreshold ?? 0.8;
         this.#calculator = options.calculator ?? defaultSpendCalculator;
         this.#unitRegistry = options.unitPricingRegistry ?? defaultUnitCostRegistry;
+        this.#parent = options.parent;
+        this.#rollup = options.rollup ?? ( options.parent !== undefined );
+
+        let cursor = this.#parent;
+
+        while( cursor )
+        {
+            if( cursor === this )
+            {
+                throw new AIError( 'SpendTracker parent cycle detected', 'SPEND_TRACKER_CYCLE' );
+            }
+
+            cursor = cursor.#parent;
+        }
+    }
+
+    public get parent(): SpendTracker | undefined
+    {
+        return this.#parent;
+    }
+
+    public isDescendantOf( ancestor: SpendTracker ): boolean
+    {
+        let cursor = this.#parent;
+
+        while( cursor )
+        {
+            if( cursor === ancestor ){return true;}
+
+            cursor = cursor.#parent;
+        }
+
+        return false;
+    }
+
+    public createChildTracker( options: Omit<SpendTrackerOptions, 'parent'> = {} ): SpendTracker
+    {
+        const rollup = options.rollup ?? true;
+
+        return new SpendTracker(
+            {
+                maxBudgetUSD        : options.maxBudgetUSD ?? this.#maxBudgetUSD,
+                categoryBudgets     : options.categoryBudgets ?? this.#categoryBudgets,
+                warningThreshold    : options.warningThreshold ?? this.#warningThreshold,
+                calculator          : options.calculator ?? this.#calculator,
+                unitPricingRegistry : options.unitPricingRegistry ?? this.#unitRegistry,
+                parent              : this,
+                rollup
+            } );
     }
 
     public get totalSpendUSD(): number
@@ -160,6 +213,11 @@ export class SpendTracker
                 );
             }
         }
+
+        if( this.#rollup && this.#parent )
+        {
+            this.#parent.assertModelCallAllowed( identity );
+        }
     }
 
     public record( 
@@ -213,17 +271,7 @@ export class SpendTracker
             } );
         }
 
-        const prevTotal = this.#totalSpendUSD;
-        const newTotal = prevTotal + details.totalCost;
-        const prevCat = this.#categorySpend.get( 'model' ) ?? 0;
-        const newCat = prevCat + details.totalCost;
-
-        this.#totalSpendUSD = newTotal;
-        this.#categorySpend.set( 'model', newCat );
-        this.#records.push( details );
-
-        // Crossing a budget warns; record never throws (R32, R49).
-        this.#checkWarningsAndLimits( prevTotal, newTotal, 'model', prevCat, newCat );
+        this.#ingestModelDetails( details );
 
         return details;
     }
@@ -247,6 +295,11 @@ export class SpendTracker
             percentage   : 0,
             details      : { ...details, threadId : options?.threadId, agentId : options?.agentId }
         } );
+
+        if( this.#rollup && this.#parent )
+        {
+            this.#parent.recordSpendGap( message, details, options );
+        }
     }
 
     public recordCategorySpend( 
@@ -272,16 +325,7 @@ export class SpendTracker
                 metadata    : entry.metadata
             };
 
-        const prevTotal = this.#totalSpendUSD;
-        const newTotal = prevTotal + costUSD;
-        const prevCat = this.#categorySpend.get( entry.category ) ?? 0;
-        const newCat = prevCat + costUSD;
-
-        this.#totalSpendUSD = newTotal;
-        this.#categorySpend.set( entry.category, newCat );
-        this.#categoryRecords.push( record );
-
-        this.#checkWarningsAndLimits( prevTotal, newTotal, entry.category, prevCat, newCat );
+        this.#ingestCategoryRecord( record );
 
         return record;
     }
@@ -305,6 +349,9 @@ export class SpendTracker
 
         if( !tracker )
         {
+            const rollup = typeof optionsOrMaxBudget === 'object'
+                ? ( optionsOrMaxBudget.rollup ?? true )
+                : true;
             let opts: SpendTrackerOptions;
 
             if( typeof optionsOrMaxBudget === 'number' )
@@ -315,7 +362,9 @@ export class SpendTracker
                         categoryBudgets     : this.#categoryBudgets,
                         warningThreshold    : this.#warningThreshold,
                         calculator          : this.#calculator,
-                        unitPricingRegistry : this.#unitRegistry
+                        unitPricingRegistry : this.#unitRegistry,
+                        parent              : rollup ? this : undefined,
+                        rollup
                     };
             }
             else
@@ -326,7 +375,9 @@ export class SpendTracker
                         categoryBudgets     : optionsOrMaxBudget?.categoryBudgets ?? this.#categoryBudgets,
                         warningThreshold    : optionsOrMaxBudget?.warningThreshold ?? this.#warningThreshold,
                         calculator          : optionsOrMaxBudget?.calculator ?? this.#calculator,
-                        unitPricingRegistry : optionsOrMaxBudget?.unitPricingRegistry ?? this.#unitRegistry
+                        unitPricingRegistry : optionsOrMaxBudget?.unitPricingRegistry ?? this.#unitRegistry,
+                        parent              : rollup ? this : undefined,
+                        rollup
                     };
             }
 
@@ -349,6 +400,45 @@ export class SpendTracker
         this.#categoryRecords.length = 0;
         this.#categorySpend.clear();
         this.#subTrackers.clear();
+    }
+
+    #ingestModelDetails( details: SpendDetails ): void
+    {
+        const prevTotal = this.#totalSpendUSD;
+        const newTotal = prevTotal + details.totalCost;
+        const prevCat = this.#categorySpend.get( 'model' ) ?? 0;
+        const newCat = prevCat + details.totalCost;
+
+        this.#totalSpendUSD = newTotal;
+        this.#categorySpend.set( 'model', newCat );
+        this.#records.push( details );
+
+        // Crossing a budget warns; record never throws (R32, R49).
+        this.#checkWarningsAndLimits( prevTotal, newTotal, 'model', prevCat, newCat );
+
+        if( this.#rollup && this.#parent )
+        {
+            this.#parent.#ingestModelDetails( details );
+        }
+    }
+
+    #ingestCategoryRecord( record: CategorySpendRecord ): void
+    {
+        const prevTotal = this.#totalSpendUSD;
+        const newTotal = prevTotal + record.costUSD;
+        const prevCat = this.#categorySpend.get( record.category ) ?? 0;
+        const newCat = prevCat + record.costUSD;
+
+        this.#totalSpendUSD = newTotal;
+        this.#categorySpend.set( record.category, newCat );
+        this.#categoryRecords.push( record );
+
+        this.#checkWarningsAndLimits( prevTotal, newTotal, record.category, prevCat, newCat );
+
+        if( this.#rollup && this.#parent )
+        {
+            this.#parent.#ingestCategoryRecord( record );
+        }
     }
 
     #isModelPricing( value: unknown ): value is ModelPricing

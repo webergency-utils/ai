@@ -90,6 +90,14 @@
             "types": "./dist/realtime/index.d.ts",
             "import": "./dist/realtime/index.js"
         },
+        "./swarm": {
+            "types": "./dist/swarm/index.d.ts",
+            "import": "./dist/swarm/index.js"
+        },
+        "./ui": {
+            "types": "./dist/ui/index.d.ts",
+            "import": "./dist/ui/index.js"
+        },
         "./package.json": "./package.json"
     },
     "files": [

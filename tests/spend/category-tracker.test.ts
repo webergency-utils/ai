@@ -175,7 +175,7 @@ describe( 'SpendTracker Multi-Category & Budget Enforcement', () =>
         expect( tracker.categoryRecords[ 0 ].costUSD ).toBe( 0.20 );
     } );
 
-    it( 'should manage isolated thread trackers with category budgets', () => 
+    it( 'should roll up thread tracker spend to parent by default and allow isolated rollup: false', () => 
     {
         const tracker = new SpendTracker( {
             categoryBudgets : {
@@ -185,15 +185,22 @@ describe( 'SpendTracker Multi-Category & Budget Enforcement', () =>
 
         const thread1 = tracker.getThreadTracker( 't-1' );
         const thread2 = tracker.getThreadTracker( 't-2' );
+        const isolated = tracker.getThreadTracker( 't-isolated', { rollup : false } );
 
         thread1.recordCategorySpend( {
             category : 'storage',
             costUSD  : 0.50
         } );
 
+        isolated.recordCategorySpend( {
+            category : 'storage',
+            costUSD  : 0.25
+        } );
+
         expect( thread1.getCategorySpend( 'storage' ) ).toBe( 0.50 );
         expect( thread2.getCategorySpend( 'storage' ) ).toBe( 0 );
-        expect( tracker.getCategorySpend( 'storage' ) ).toBe( 0 );
+        expect( isolated.getCategorySpend( 'storage' ) ).toBe( 0.25 );
+        expect( tracker.getCategorySpend( 'storage' ) ).toBe( 0.50 );
     } );
 
     it( 'should clear category spends on reset', () => 

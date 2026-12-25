@@ -672,17 +672,26 @@ export class GeminiInteractionsAdapter extends BaseProviderAdapter
                     ?? ( msg.toolCallId ? toolNamesById.get( msg.toolCallId ) : undefined )
                     ?? msg.toolCallId
                     ?? 'unknown';
+                const toolContent: Array<Record<string, unknown>> = [
+                    {
+                        type    : 'function_result',
+                        call_id : msg.toolCallId ?? '',
+                        name,
+                        result  : msg.content
+                    }
+                ];
+
+                if( msg.attachments && msg.attachments.length > 0 )
+                {
+                    for( const attachment of msg.attachments )
+                    {
+                        toolContent.push( formatInteractionAttachment( this.provider, attachment ) );
+                    }
+                }
 
                 input.push( {
                     role    : 'user',
-                    content : [
-                        {
-                            type    : 'function_result',
-                            call_id : msg.toolCallId ?? '',
-                            name,
-                            result  : msg.content
-                        }
-                    ]
+                    content : toolContent
                 } );
 
                 continue;
